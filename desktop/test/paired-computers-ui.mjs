@@ -15,6 +15,7 @@ import { createTrustedDevices } from '../../gui/server/trusted-devices.mjs';
 
 const engine = process.argv[2] || 'chromium';
 assert.ok(['chromium', 'firefox', 'webkit'].includes(engine));
+const checksOfflineDirectory = engine === 'chromium' || engine === 'webkit';
 const dir = await mkdtemp(path.join(os.tmpdir(), 'dskcpy-paired-computers-'));
 const profile = { maxSize: 1600, maxFps: 30, bitRateMbps: 8 };
 const policy = { keyboard: true, rememberProfile: profile };
@@ -294,7 +295,7 @@ try {
   await directory.getByRole('status').filter({ hasText: 'The computer denied the request' }).waitFor();
   assert.equal(a.captures, 1); await receiver.close();
 
-  if (engine === 'chromium') {
+  if (checksOfflineDirectory) {
     await directory.waitForFunction(() => Boolean(navigator.serviceWorker.controller));
     const paths = await directory.evaluate(async () => {
       await Promise.all([fetch('/join'), fetch('/stream/session')]);
@@ -354,6 +355,12 @@ try {
       return results.map(result => result.status);
     });
     assert.deepEqual(offlineReceiver, ['rejected', 'rejected']);
+    await context.close();
+    directory = await openDirectory();
+    await directory.waitForFunction(() => Boolean(navigator.serviceWorker.controller));
+    for (const name of [nameA, nameB]) await directory.getByRole('heading', { name, exact: true }).waitFor();
+    await directory.getByRole('listitem').filter({ hasText: nameA }).getByText('Unreachable', { exact: true }).waitFor();
+    assert.equal(a.captures, 1, 'Offline launch only restores the saved directory');
   }
   receiver = await select(directory, nameB);
   assert.equal(a.broker.trustedStatus().streamRequest, null);
@@ -365,7 +372,7 @@ try {
   await receiver.reload(); await receiver.locator('#stream-panel').waitFor();
   assert.equal(b.captures, 2, 'A reload resumes the same approval and capture');
   assert.equal(a.captures, 1); b.broker.cancel(); await receiver.close();
-  if (engine === 'chromium') {
+  if (checksOfflineDirectory) {
     a.setOffline(false);
     await button(directory, 'Check reachability').click();
     await directory.getByRole('listitem').filter({ hasText: nameA }).getByText('Reachable', { exact: true }).waitFor();
@@ -517,6 +524,7 @@ try {
   a.broker.cancel(); await freshApp.close();
 
   assert.deepEqual(errors, []);
+  if (checksOfflineDirectory) console.log(`${engine}: Atomic directory updates and offline browser restart passed.`);
   console.log(`${engine}: PWA assets and install controls, two-host list, pending reload/cancel, bounded handoff, denial, approved request, signed address change, isolated forget and lost-auth-reply same-capture resume passed.`);
 } finally {
   await context?.close();
