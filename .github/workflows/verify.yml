@@ -8,6 +8,11 @@ on:
     tags: ['**']
   # Verify a branch before opening a pull request when needed.
   workflow_dispatch:
+    inputs:
+      previous_android_release:
+        description: "Latest published dskcpy release tag for Android candidate preflight"
+        type: string
+        required: false
 
 permissions:
   contents: read
@@ -329,6 +334,38 @@ jobs:
         run: |
           python -m pip install meson ninja
           sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+      - name: Check Android source version against the published companion
+        if: github.event_name == 'workflow_dispatch' && inputs.previous_android_release != ''
+        shell: bash
+        env:
+          DSKCPY_PREVIOUS_RELEASE: ${{ inputs.previous_android_release }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [[ ! "$DSKCPY_PREVIOUS_RELEASE" =~ ^v[0-9]+(\.[0-9]+){2}([.-][A-Za-z0-9]+)*$ ]]; then
+            echo 'Enter a published dskcpy release tag.' >&2
+            exit 1
+          fi
+          latest_baseline=$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" |
+            jq -r '[.[][] | select(.draft == false and .published_at != null
+              and any(.assets[]; .name | test("^dskcpy-android-.*[.]apk$")))] |
+              sort_by(.published_at, .id) | last | .tag_name // empty')
+          if [[ -z "$latest_baseline" ]]; then
+            echo 'No published dskcpy release includes an Android APK.' >&2
+            exit 1
+          fi
+          if [[ "$DSKCPY_PREVIOUS_RELEASE" != "$latest_baseline" ]]; then
+            echo 'Use the most recently published dskcpy release that includes an Android APK.' >&2
+            exit 1
+          fi
+          baseline_dir=$(mktemp -d)
+          trap 'rm -rf -- "$baseline_dir"' EXIT
+          gh release download "$DSKCPY_PREVIOUS_RELEASE" --repo "$GITHUB_REPOSITORY" --pattern 'dskcpy-android-*.apk' --dir "$baseline_dir"
+          baseline_apks=("$baseline_dir"/dskcpy-android-*.apk)
+          test "${#baseline_apks[@]}" -eq 1 && test -f "${baseline_apks[0]}" || {
+            echo 'Expected exactly one published Android APK.' >&2
+            exit 1
+          }
+          node tools/check-android-upgrade.mjs --source-only --previous-release-apk "${baseline_apks[0]}" --sdk-tools "$ANDROID_HOME/build-tools/36.0.0"
       - name: Build from an empty Meson directory
         run: |
           meson setup .tmp/ci-android --buildtype=${{ matrix.buildtype }} -Dcompile_app=false
