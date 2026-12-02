@@ -358,6 +358,7 @@ export function createBrowserSession({ socket, onConnect, onClose, resumeMs, lif
             if (feedback.type === 'video-automatic') {
               if (Object.keys(feedback).length !== 2 || typeof feedback.enabled !== 'boolean') { close(); return; }
               if (!qualityAvailable || suspended || capturePaused || recovering || !native) return;
+              if (feedback.enabled === qualityEnabled) { publishQuality(); return; }
               const needsMaximum = !feedback.enabled || manualQualityLevel !== 0;
               qualityEnabled = feedback.enabled;
               adaptive.manual(); manualQualityLevel = 0;

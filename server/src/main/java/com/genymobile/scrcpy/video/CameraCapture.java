@@ -114,6 +114,7 @@ public class CameraCapture extends SurfaceCapture {
         cameraHandler = new Handler(cameraThread.getLooper());
         cameraExecutor = new HandlerExecutor(cameraHandler);
 
+        boolean closeOnOpenResult = false;
         try {
             cameraId = selectCamera(explicitCameraId, cameraFacing);
             if (cameraId == null) {
@@ -122,8 +123,17 @@ public class CameraCapture extends SurfaceCapture {
 
             Ln.i("Using camera '" + cameraId + "'");
             cameraDevice = openCamera(cameraId);
-        } catch (CameraAccessException | InterruptedException e) {
+        } catch (InterruptedException e) {
+            // openCamera has handed cleanup to the outstanding camera callback.
+            closeOnOpenResult = true;
+            Thread.currentThread().interrupt();
             throw new IOException(e);
+        } catch (CameraAccessException e) {
+            throw new IOException(e);
+        } finally {
+            if (cameraDevice == null && !closeOnOpenResult) {
+                cameraThread.quitSafely();
+            }
         }
     }
 
@@ -408,7 +418,11 @@ public class CameraCapture extends SurfaceCapture {
             public void onDisconnected(CameraDevice camera) {
                 Ln.w("Camera disconnected");
                 disconnected.set(true);
-                getCaptureControl().reset(CaptureControl.RESET_REASON_TERMINATED);
+                if (future.completeExceptionally(new CameraAccessException(CameraAccessException.CAMERA_DISCONNECTED))) {
+                    camera.close();
+                } else {
+                    getCaptureControl().reset(CaptureControl.RESET_REASON_TERMINATED);
+                }
             }
 
             @Override
@@ -430,7 +444,13 @@ public class CameraCapture extends SurfaceCapture {
                         cameraAccessExceptionErrorCode = CameraAccessException.CAMERA_ERROR;
                         break;
                 }
-                future.completeExceptionally(new CameraAccessException(cameraAccessExceptionErrorCode));
+                if (future.completeExceptionally(new CameraAccessException(cameraAccessExceptionErrorCode))) {
+                    camera.close();
+                } else {
+                    Ln.e("Camera error: " + error);
+                    disconnected.set(true);
+                    getCaptureControl().reset(CaptureControl.RESET_REASON_TERMINATED);
+                }
             }
         }, cameraHandler);
 
@@ -438,6 +458,18 @@ public class CameraCapture extends SurfaceCapture {
             return future.get();
         } catch (ExecutionException e) {
             throw (CameraAccessException) e.getCause();
+        } catch (InterruptedException e) {
+            // Keep the callback looper alive until it can release any device delivered after interruption.
+            future.whenComplete((camera, error) -> {
+                try {
+                    if (camera != null) {
+                        camera.close();
+                    }
+                } finally {
+                    cameraThread.quitSafely();
+                }
+            });
+            throw e;
         }
     }
 

@@ -1016,6 +1016,14 @@ test('adaptive feedback requires a current subscription and never forwards arbit
  await until(()=>Buffer.concat(input).includes(Buffer.from([5,14])));
  f.bridge().videoQuality({level:2,fps:15,bitRate:3600000});
  await until(()=>ws.received.some(m=>!m.binary&&JSON.parse(m.data).manualLevel===2&&JSON.parse(m.data).fps===15));
+ const manualLength=Buffer.concat(input).length, messages=ws.received.length;
+ ws.send(JSON.stringify({type:'video-automatic',enabled:false}));
+ await until(()=>ws.received.slice(messages).some(m=>!m.binary&&JSON.parse(m.data).type==='video-quality'));
+ assert.equal(JSON.parse(ws.received.at(-1).data).manualLevel,2);
+ assert.equal(Buffer.concat(input).length,manualLength);
+ ws.send(JSON.stringify({type:'video-automatic',enabled:true}));
+ await until(()=>Buffer.concat(input).length>manualLength);
+ assert.deepEqual(Buffer.concat(input).subarray(manualLength),Buffer.from([5,12]));
  const count=Buffer.concat(input).length;f.bridge().videoQuality(null);ws.send(JSON.stringify(measurement(3)));
  ws.ping();await once(ws,'pong');assert.equal(ws.readyState,WebSocket.OPEN);assert.equal(Buffer.concat(input).length,count);
  const closed=once(ws,'close');ws.send(Buffer.from([5,14]));assert.equal((await closed)[0],1008);
