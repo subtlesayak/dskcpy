@@ -17,6 +17,22 @@ and a private route to the host.
 Check the [project status](project-status.md) for exact source and verification
 details. Each physical result below applies to its recorded build and device.
 
+## Local combined candidate, 2 December
+
+Candidate `980c2d346bc935efa92946a6426e62f956a3ee47` is an unpublished
+integration build. Its unsigned Apple-silicon development image has SHA-256
+`1c908520138f82931b4f922f93f5513bf3b3535c641cd8ca0b2ba320c4dfb9fd`.
+The published downloads above have their own source and test results.
+
+| Area | What passed on this candidate | What still needs verification |
+| --- | --- | --- |
+| Apple-silicon packaging and startup | Native sanitizer suite, unsigned app and image checks, hidden Electron startup and IPC, and a rollback rehearsal with a synthetic pairing registry. Two images made from the same staged app had identical application inventories. Their container hashes differed because of HFS+ metadata. | Finder install and repeat launch, upgrade and rollback with real user data, permission retention, and a clean minimum-OS install. |
+| Browser pairing and recovery | Chromium and WebKit fixtures exercised fresh host approval, two-host pairing, restart and reconnect. WebKit also passed revocation, active approval expiry and recovery after a lost authentication reply. | Physical Chrome, Edge and Safari receiving with trusted certificates, direct LAN and private VPN recovery, and iPhone/iPad audio and input. |
+| Browser media | Five-minute Chromium loopback on WebRTC and WebCodecs with generated H.264 and Opus. Both routes showed continuous decode progress during sampled intervals. A same-session timing fixture detected a known audio delay on both routes. | Audible continuity and physical audio/video alignment, capture and control over USB, LAN and VPN, and high-resolution playback on actual receivers. |
+| 4K receiver presets | A generated 3840×2160 H.264 source targeting 60 fps decoded 167 WebRTC frames and 164 WebCodecs frames in separate three-second Chromium loopback samples. | Sustained 60 fps, readable real capture under load, and actual 4K receiver display and control. |
+| Android companion | The combined Android source and build inputs match [PR #82](https://github.com/subtlesayak/dskcpy/pull/82), whose Android debug and release checks passed. The published 50004 APK passed an offline signer and version comparison with 50003. | Build and sign a new companion with a version code above 50004 before distribution. Verify preserved data and physical display-socket startup on USB and wireless ADB. |
+| Intel Mac and Windows | The published preview has its own hosted and physical results in the platform tables below. | Exact combined packages, installation, consented input and media, and route-loss recovery. |
+
 ## Host platforms
 
 | Host | Recorded evidence | Remaining checks |
