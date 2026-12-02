@@ -205,10 +205,10 @@ Build logs/configuration can contain local paths; keep them private and share
 only the sanitized hash/identity receipt. A successful build also verifies the
 input stage remained unchanged and records the generated installer hash.
 
-Native Windows compilation, Windows acceptance, actual install/uninstall,
-stable signing, data-preserving upgrades, minimum OS and physical host/device
-tests remain open. No Windows installer was built or installed by preparing
-this source on a Mac. Public distribution is not enabled (`--publish never`).
+The native Windows runner compiled the unsigned installer and verified the
+unchanged input stage. Windows acceptance, actual install/uninstall, stable
+signing, data-preserving upgrades, minimum OS and physical host/device tests
+remain open. The builder leaves public distribution disabled.
 
 ### Local Mac installer-image preview
 
@@ -245,9 +245,10 @@ signing, notices and physical installation/upgrade qualification remain open.
 The build procedure is repeatable; disk-image timestamps are not normalized, so
 byte-for-byte reproducibility is not established by this command.
 
-The verification workflow builds the development installers on native Windows,
-Intel Mac and Apple silicon runners. It uses the Windows stage and the Mac app
-from the preceding desktop checks. Installer build results appear in each job.
+The [hosted installer checks](https://github.com/subtlesayak/dskcpy/actions/runs/46837580535/attempts/2)
+built the Windows x64 installer and verified both Intel and Apple-silicon disk
+images at CI source `bc9aa72e`. Job logs include the installer receipts. The
+run retains the verified portable apps as workflow artifacts.
 Use absolute input and output paths for local commands from outside `desktop/`,
 since `npm --prefix desktop` runs the script from that directory.
 
