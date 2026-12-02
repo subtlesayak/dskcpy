@@ -149,6 +149,28 @@ try {
     ? page.locator('#rtc-display').evaluate(v => v.videoWidth === 640 && v.videoHeight === 360 && v.currentTime > .3)
     : page.evaluate(() => window.__decoded.video >= 4);
   await until(videoReady, 'actual H.264 video pixels');
+  if (engine === 'chromium' && transport === 'webrtc') {
+    const panel = page.locator('#stream-panel');
+    const fullScreen = page.getByRole('button', { name: 'Full screen', exact: true });
+    await panel.evaluate(element => {
+      element.requestFullscreen = () => Promise.reject(new DOMException('Owned synthetic rejection', 'NotAllowedError'));
+    });
+    await fullScreen.click();
+    const help = page.locator('#fullscreen-help[data-category="blocked"]');
+    await help.waitFor();
+    assert.match(await help.textContent(), /regular browser tab/);
+    assert.doesNotMatch(await help.textContent(), /Owned synthetic/);
+    const before = await page.locator('#rtc-display').evaluate(video => video.currentTime);
+    await until(() => page.locator('#rtc-display').evaluate((video, time) => video.currentTime > time + .1, before), 'video after fullscreen rejection');
+    await panel.evaluate(element => { delete element.requestFullscreen; });
+    await fullScreen.click();
+    await until(() => panel.evaluate(element => document.fullscreenElement === element), 'receiver fullscreen entry');
+    await page.getByRole('button', { name: 'Exit full screen', exact: true }).click();
+    await until(() => page.evaluate(() => document.fullscreenElement === null), 'receiver fullscreen exit');
+    assert.equal(await help.isVisible(), false);
+    assert.equal(counts.nativeConnections, 1);
+    report.fullscreen = { rejectionFeedback: true, retainedCapture: true, entryAndExit: true };
+  }
   if (transport === 'connected-fallback') {
     assert.equal(currentMode(), 'webrtc', 'healthy native RTC video is established before fault injection');
     await page.getByRole('button', { name: 'Audio off', exact: true }).click();

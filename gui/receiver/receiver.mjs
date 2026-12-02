@@ -544,6 +544,7 @@ function disconnect({ stopSession = false, keepSession = false } = {}) {
   if (!keepSession && sessionExpected && (stopSession || cancelRetainedCapture || ws?.readyState !== WebSocket.OPEN)) void fetch('/stream/session', { method: 'POST', credentials: 'same-origin' }).catch(() => {});
   sessionExpected = false; resumeDeadline = 0; clearFocusCapability();
   if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
+  $('fullscreen-help').hidden = true;
   clearTimeout(retryTimer); clearTimeout(connectionTimer);
   releaseTouches(); stopAudio(); drainAudioAcks(true);
   ws?.close(keepSession ? 4001 : 4000, 'Disconnected by viewer'); ws = null;
@@ -1219,15 +1220,45 @@ $('disconnect').addEventListener('click', () => {
   if (window.confirm('Stop sharing this desktop?\nThis ends video, audio and remote control for this session. Reconnect from a remembered browser or with a new invitation.'))
     disconnect({ stopSession: true });
 });
+function showFullscreenHelp(category, message) {
+  const help = $('fullscreen-help');
+  help.dataset.category = category;
+  help.textContent = message;
+  help.hidden = false;
+  fitCanvas();
+}
 $('fullscreen').addEventListener('click', async () => {
   const attempt = ++fullscreenAttempt, mine = generation;
-  $('orientation-help').hidden = true;
+  const help = $('fullscreen-help');
+  help.hidden = true;
+  delete help.dataset.category;
+  const panel = $('stream-panel'), exiting = Boolean(document.fullscreenElement);
+  // The request can consume activation before the promise settles.
+  const activated = navigator.userActivation?.isActive;
   try {
-    if (document.fullscreenElement) { await document.exitFullscreen(); return; }
-    await $('stream-panel').requestFullscreen();
+    if (exiting) { await document.exitFullscreen(); return; }
+    if (typeof panel.requestFullscreen !== 'function') {
+      showFullscreenHelp('unsupported', 'This browser does not support full screen here. You can keep watching in this view.');
+      return;
+    }
+    if (document.fullscreenEnabled === false) {
+      showFullscreenHelp('blocked', 'Full screen is blocked for this page. Open the receiver in a regular browser tab and try again.');
+      return;
+    }
+    await panel.requestFullscreen();
     if (mine !== generation || attempt !== fullscreenAttempt || !document.fullscreenElement) return;
-  } catch {
-    $('error').textContent = 'Full screen is unavailable in this browser. You can rotate the device for a wider view.'; return;
+  } catch (error) {
+    if (mine !== generation || attempt !== fullscreenAttempt) return;
+    if (exiting) {
+      showFullscreenHelp('exit-failed', 'Could not exit full screen. Use Esc or your browser’s full screen control.');
+    } else if (activated === false) {
+      showFullscreenHelp('activation', 'Click or tap Full screen directly in the receiver to try again.');
+    } else if (error?.name === 'NotAllowedError' || error?.name === 'SecurityError') {
+      showFullscreenHelp('blocked', 'Full screen is blocked for this page. Open the receiver in a regular browser tab and try again.');
+    } else {
+      showFullscreenHelp('request-failed', 'Could not open full screen. Try again, or keep watching in this view.');
+    }
+    return;
   }
   try {
     if (!screen.orientation?.lock) throw new Error('Orientation lock unavailable');
@@ -1237,9 +1268,7 @@ $('fullscreen').addEventListener('click', async () => {
     if (!document.fullscreenElement) unlockOrientation();
   } catch {
     if (mine === generation && attempt === fullscreenAttempt && document.fullscreenElement && innerHeight > innerWidth) {
-      $('orientation-help').textContent = 'This browser could not rotate automatically. Turn your phone sideways for landscape.';
-      $('orientation-help').hidden = false;
-      fitCanvas();
+      showFullscreenHelp('orientation', 'This browser could not rotate automatically. Turn your phone sideways for landscape.');
     }
   }
 });
@@ -1283,7 +1312,7 @@ $('hide-controls').addEventListener('click', () => setControlsVisible(false));
 $('show-controls').addEventListener('click', () => setControlsVisible(true));
 let lastInputMapping;
 function fitCanvas() {
-  $('control-panels').hidden = !(keyboardOpen || openControlTray || trackpadMode || !$('orientation-help').hidden);
+  $('control-panels').hidden = !(keyboardOpen || openControlTray || trackpadMode || !$('fullscreen-help').hidden);
   const panel = $('stream-panel'), viewport = $('receiver-viewport'), padding = getComputedStyle(viewport);
   const fullHeight = viewport.clientHeight - parseFloat(padding.paddingTop) - parseFloat(padding.paddingBottom);
   const fullWidth = viewport.clientWidth - parseFloat(padding.paddingLeft) - parseFloat(padding.paddingRight);
@@ -1377,7 +1406,12 @@ visualViewport?.addEventListener('resize', fitVisualViewport);
 visualViewport?.addEventListener('scroll', fitVisualViewport);
 if (visualViewport) fitVisualViewport();
 document.addEventListener('fullscreenchange', () => {
-  if (!document.fullscreenElement) { fullscreenAttempt++; unlockOrientation(); $('orientation-help').hidden = true; }
+  if (!document.fullscreenElement) {
+    fullscreenAttempt++; unlockOrientation();
+    const help = $('fullscreen-help');
+    help.hidden = true;
+    delete help.dataset.category;
+  }
   setRailLabel('fullscreen', document.fullscreenElement ? 'Exit full screen' : 'Full screen');
   fitVisualViewport();
 });
