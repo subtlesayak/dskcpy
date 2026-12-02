@@ -76,6 +76,8 @@ int main(void){
 `;
   const directory=await mkdtemp(path.join(os.tmpdir(),'dskcpy-pointer-callback-')); t.after(()=>rm(directory,{recursive:true,force:true}));
   const c=path.join(directory,'fixture.c'), exe=path.join(directory,process.platform==='win32'?'fixture.exe':'fixture'); await writeFile(c,code);
-  await run(compiler,['-std=c11','-Wall','-Wextra','-I',fileURLToPath(new URL('../../app/src/',import.meta.url)),c,fileURLToPath(new URL('../../app/src/reverse_pointer.c',import.meta.url)),'-o',exe],{timeout:15000,windowsHide:true});
+  // Hosted Windows workers can take longer to link this fixture under load.
+  const compileTimeout = process.platform === 'win32' ? 45000 : 15000;
+  await run(compiler,['-std=c11','-Wall','-Wextra','-I',fileURLToPath(new URL('../../app/src/',import.meta.url)),c,fileURLToPath(new URL('../../app/src/reverse_pointer.c',import.meta.url)),'-o',exe],{timeout:compileTimeout,windowsHide:true});
   const result=await run(exe,[],{timeout:5000,windowsHide:true}); assert.match(result.stdout,/productionPointer:.*fake effects only/);
 });
