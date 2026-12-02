@@ -4,7 +4,7 @@ import { cp, mkdir, readFile, writeFile, readdir, lstat, rm } from 'node:fs/prom
 import path from 'node:path';
 import { isolatedWindowsEnvironment } from './collect-windows-runtime.mjs';
 import { fileURLToPath } from 'node:url';
-import { inventory, hashFile } from '../tools/build-identity.mjs';
+import { inventory, hashFile, removeFinderMetadata } from '../tools/build-identity.mjs';
 import { inspectMachO, macHostArchitecture } from '../release/package_macos_host.mjs';
 import { stageAdb } from './stage-adb.mjs';
 import { stageRuntimeNotices } from './runtime-notices.mjs';
@@ -75,6 +75,7 @@ export async function stageHost({ native, output = path.join(repository, 'deskto
     env: process.platform === 'win32' ? isolatedWindowsEnvironment(process.env, path.join(hostDir, 'bin')) : { ...process.env, PATH: '/usr/bin:/bin' },
   });
   if (!stagedHelp.includes('--reverse-socket')) throw new Error('Packaged native runtime failed');
+  if (process.platform === 'darwin') await removeFinderMetadata(output);
   const { stdout: commit } = await execute('git', ['rev-parse', 'HEAD'], { cwd: repository });
   const { stdout: changes } = await execute('git', ['status', '--porcelain'], { cwd: repository });
   const manifest = { schemaVersion: 1, product: 'dskcpy-host-desktop-development', sourceCommit: commit.trim(), sourceModified: Boolean(changes.trim()),
