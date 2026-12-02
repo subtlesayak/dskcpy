@@ -1,4 +1,4 @@
-import { channelToken, directoryMessage, nonce, pairedAppIntent, pairedComputersKey, proveComputer, publicIdentity, readPairedComputers, receiverAddress } from './computers-common.mjs';
+import { channelToken, directoryMessage, nonce, pairedAppIntent, proveComputer, publicIdentity, readPairedComputers, receiverAddress, updatePairedComputers } from './computers-common.mjs';
 
 const storageKey = 'dskcpy.computer-directory-link.v1';
 
@@ -34,15 +34,18 @@ export function saveComputerInPairedApp(remembered) {
         feedback.textContent = 'Could not verify this computer. Check its connection and try again.';
         return;
       }
-      const computers = readPairedComputers();
-      const existing = computers.find(item => item.fingerprint === computer.fingerprint);
-      if (!existing && computers.length >= 16) {
+      const result = await updatePairedComputers(computers => {
+        const existing = computers.find(item => item.fingerprint === computer.fingerprint);
+        if (!existing && computers.length >= 16) return null;
+        const entry = { ...computer, name: existing?.name || computer.name, origin: location.origin,
+          binding: nonce(), pairingId };
+        return [...computers.filter(item => item !== existing), entry];
+      });
+      if (!result.changed) {
         feedback.textContent = 'Forget a computer from the paired list before adding another.';
         return;
       }
-      const entry = { ...computer, name: existing?.name || computer.name, origin: location.origin,
-        binding: nonce(), pairingId };
-      localStorage.setItem(pairedComputersKey, JSON.stringify([...computers.filter(item => item !== existing), entry]));
+      if (!result.saved) throw Error('Browser storage is unavailable.');
       feedback.textContent = 'Saved to paired computers in this app.';
     } catch {
       feedback.textContent = 'Could not save this computer. Check the connection and try again.';

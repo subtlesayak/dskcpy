@@ -234,12 +234,22 @@ try {
   await addComputer(directory, a, 'First test browser');
   await addComputer(directory, b, 'Second test browser');
   const nameA = 'Studio Mac', nameB = 'Other computer';
-  for (const [host, name] of [[a, nameA], [b, nameB]]) {
-    await button(directory, `Rename for ${new URL(host.origin).hostname}`).click();
-    await directory.getByLabel('Computer name').fill(name);
-    await directory.keyboard.press('Enter');
-    await directory.getByRole('heading', { name, exact: true }).waitFor();
+  const otherDirectory = await context.newPage();
+  await otherDirectory.goto(`${a.origin}/computers/`);
+  for (const [page, host, name] of [[directory, a, nameA], [otherDirectory, b, nameB]]) {
+    await button(page, `Rename for ${new URL(host.origin).hostname}`).click();
+    await page.getByLabel('Computer name').fill(name);
   }
+  for (const [page, name] of [[directory, nameA], [otherDirectory, nameB]]) {
+    await page.keyboard.press('Enter');
+    await page.getByRole('heading', { name, exact: true }).waitFor();
+  }
+  const namesAfterBothEdits = await otherDirectory.evaluate(() =>
+    JSON.parse(localStorage.getItem('dskcpy.paired-computers.v1')).map(item => item.name));
+  assert.deepEqual(namesAfterBothEdits.sort(), [nameA, nameB].sort());
+  await otherDirectory.getByRole('heading', { name: nameA, exact: true }).waitFor();
+  await directory.getByRole('heading', { name: nameB, exact: true }).waitFor();
+  await otherDirectory.close();
   await context.close(); directory = await openDirectory();
   for (const name of [nameA, nameB]) await directory.getByRole('heading', { name, exact: true }).waitFor();
   await directory.setViewportSize({ width: 320, height: 640 });
@@ -389,11 +399,19 @@ try {
   await button(directory, `Pair again for ${nameB}`).waitFor();
   assert.equal(moved.captures, 0); assert.equal(moved.broker.trustedStatus().streamRequest, null);
 
+  const staleDirectory = await context.newPage();
+  await staleDirectory.goto(`${a.origin}/computers/`);
+  await button(staleDirectory, `Rename for ${nameA}`).click();
+  await staleDirectory.getByLabel('Computer name').fill('Stale rename');
   directory.once('dialog', prompt => prompt.accept());
   await button(directory, `Forget for ${nameA}`).click();
   await directory.getByRole('status').filter({ hasText: 'Computer forgotten' }).waitFor();
   assert.equal(a.broker.trustedStatus().devices.length, 0);
   assert.equal(moved.broker.trustedStatus().devices.length, 1);
+  await staleDirectory.keyboard.press('Enter');
+  await staleDirectory.getByRole('status').filter({ hasText: 'This computer changed in another tab' }).waitFor();
+  assert.equal(await staleDirectory.getByRole('list', { name: 'Saved computers' }).locator('li').count(), 1);
+  await staleDirectory.close();
 
   const rePair = button(directory, `Pair again for ${nameB}`);
   let proofChecks = 0;
