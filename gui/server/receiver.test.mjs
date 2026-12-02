@@ -986,6 +986,37 @@ for (const expiresInMs of [60_000, 0]) test(`paired approval uses the host's rem
   if (expiresInMs) { h.sockets[1].emit('open'); assert.equal(h.sockets[1].sent[0], 'r'.repeat(32)); }
 });
 
+for (const expiresInMs of [60_000, 15]) test(`a dropped approval poll keeps the original ${expiresInMs}ms request window`, async t => {
+  const h = receiver(t);
+  h.socket.close(1000);
+  await new Promise(setImmediate);
+  const id = 'a'.repeat(32), polled = [];
+  let requests = 0;
+  h.context.fetch = async (url, options) => {
+    let value = { status: 'approved', streamApproval: true };
+    if (url.endsWith('/trusted/connect')) {
+      requests++;
+      value = { id, expiresInMs };
+    } else if (url.endsWith('/trusted/status')) {
+      polled.push(JSON.parse(options.body).id);
+      if (polled.length === 1) {
+        if (expiresInMs === 15) await new Promise(resolve => setTimeout(resolve, 30));
+        throw new TypeError('Synthetic network loss');
+      }
+      value = { key: 'r'.repeat(32) };
+    }
+    return { ok: true, json: async () => value };
+  };
+  await h.$('paired-refresh').emit('click');
+  await new Promise(setImmediate);
+  const stillValid = expiresInMs > 15;
+  assert.equal(await h.$('remembered-reconnect').emit('click'), stillValid ? 'approved' : 'expired');
+  assert.equal(requests, 1);
+  assert.deepEqual(polled, stillValid ? [id, id] : [id]);
+  assert.equal(h.sockets.length, stillValid ? 2 : 1);
+  if (stillValid) { h.sockets[1].emit('open'); assert.equal(h.sockets[1].sent[0], 'r'.repeat(32)); }
+});
+
 test('a competing connection request disables retry until host availability is refreshed', async t => {
   const h = receiver(t);
   h.socket.close(1000);
