@@ -23,6 +23,11 @@ REQUIRED = [
     "launch-retained", "launch-dispatched", "foreground-ready", "listener-ready",
     "video-accepted", "control-accepted", "receiver-started",
 ]
+AUDIO_LOG = re.compile(
+    r"Phone audio (received non-silent PCM|playback started, generation [1-9][0-9]*|"
+    r"decoder/output unavailable; video continues)"
+)
+AUDIO_PACKET_US = 10_000
 
 
 def adb_args(*args):
@@ -45,6 +50,7 @@ class PhaseStream:
 
     def __init__(self):
         self.messages = deque(maxlen=40)
+        self.audio_messages = deque(maxlen=12)
         self.lock = threading.Lock()
         self.ready = threading.Event()
         self.process = subprocess.Popen(
@@ -62,6 +68,9 @@ class PhaseStream:
             elif match := PHASES.fullmatch(message):
                 with self.lock:
                     self.messages.append(match[1])
+            elif match := AUDIO_LOG.fullmatch(message):
+                with self.lock:
+                    self.audio_messages.append(match[1])
 
     def wait_ready(self):
         deadline = time.monotonic() + 10
@@ -76,10 +85,15 @@ class PhaseStream:
     def reset(self):
         with self.lock:
             self.messages.clear()
+            self.audio_messages.clear()
 
     def phases(self):
         with self.lock:
             return list(self.messages)
+
+    def audio(self):
+        with self.lock:
+            return list(self.audio_messages)
 
     def close(self):
         self.process.terminate()
@@ -146,6 +160,60 @@ def generated_clip(color):
 
 def send_packet(video, flags, pts, payload):
     video.sendall(struct.pack(">IQI", len(payload), pts, flags) + payload)
+
+
+def generated_audio():
+    result = subprocess.run(
+        ["ffmpeg", "-v", "error", "-nostdin", "-f", "lavfi", "-i",
+         "sine=frequency=440:sample_rate=48000", "-ac", "2", "-t", "0.7",
+         "-c:a", "libopus", "-application", "lowdelay", "-frame_duration", "10",
+         "-f", "opus", "pipe:1"],
+        capture_output=True, timeout=15, check=True,
+    )
+    ogg = result.stdout
+    packets = []
+    packet = bytearray()
+    offset = 0
+    while offset < len(ogg):
+        if len(ogg) - offset < 27 or ogg[offset:offset + 4] != b"OggS":
+            raise RuntimeError("Generated Opus has an invalid Ogg page")
+        table = offset + 27
+        data = table + ogg[offset + 26]
+        if data > len(ogg):
+            raise RuntimeError("Generated Opus has a truncated segment table")
+        for size in ogg[table:data]:
+            if data + size > len(ogg):
+                raise RuntimeError("Generated Opus has a truncated segment")
+            packet.extend(ogg[data:data + size])
+            data += size
+            if size < 255:
+                packets.append(bytes(packet))
+                packet.clear()
+        offset = data
+    if (packet or len(packets) < 62 or len(packets[0]) != 19
+            or not packets[0].startswith(b"OpusHead\x01\x02")
+            or not packets[1].startswith(b"OpusTags")):
+        raise RuntimeError("Expected stereo Opus config and at least 60 audio packets")
+    return packets[0], packets[2:62]
+
+
+def check_audio(video, control, trace, packets, previous_generation, first_pts):
+    starts_at = time.monotonic()
+    for index, packet in enumerate(packets):
+        time.sleep(max(0, starts_at + index * AUDIO_PACKET_US / 1_000_000 - time.monotonic()))
+        send_packet(video, 8, first_pts + index * AUDIO_PACKET_US, packet)
+    last_pts = first_pts + (len(packets) - 1) * AUDIO_PACKET_US
+    expect_control(control, 6, lambda payload: int.from_bytes(payload, "big") == last_pts)
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline:
+        messages = trace.audio()
+        if "decoder/output unavailable; video continues" in messages:
+            raise RuntimeError("Android audio decoder or output failed")
+        generations = [int(message.rsplit(" ", 1)[1]) for message in messages if message.startswith("playback started,")]
+        if "received non-silent PCM" in messages and generations and generations[-1] > previous_generation:
+            return generations[-1]
+        time.sleep(0.1)
+    raise RuntimeError("Android did not report a new audio output generation")
 
 
 def screenshot():
@@ -219,10 +287,11 @@ def check_touch(control, gesture, expected_actions, *coordinates):
         raise RuntimeError("Drag did not move across the surface")
 
 
-def check_playback(video, control, clips):
+def check_playback(video, control, trace, fixtures):
     video.settimeout(3)
     video.sendall(struct.pack(">IIII", 0x53524431, 1, 320, 180))
-    red, green = clips
+    red, green, (audio_head, audio_packets) = fixtures
+    expect_control(control, 5, lambda payload: payload == b"\x0a")
     pts = wait_for_color(video, *red, 0, 0)
     expect_control(control, 4, lambda payload: 0 < int.from_bytes(payload, "big") <= pts)
     png = screenshot()
@@ -233,19 +302,27 @@ def check_playback(video, control, clips):
     move = screen_width // 12
     check_touch(control, "tap", (0, 1), x, y)
     check_touch(control, "swipe", (0, 2, 1), x - move, y, x + move, y, 350)
+    first_audio_pts = 1_000_000
+    send_packet(video, 4, first_audio_pts, audio_head)
+    generation = check_audio(video, control, trace, audio_packets, 0, first_audio_pts)
+    print(json.dumps({"audioStage": "decoded PCM written before Home"}), flush=True)
     adb("shell", "input", "keyevent", "KEYCODE_HOME")
+    expect_control(control, 5, lambda payload: payload == b"\x0b")
     expect_control(control, 5, lambda payload: payload == b"\x07")
     adb("shell", "am", "start", "-W", "-n", f"{PACKAGE}/.reverse.ReverseDisplayActivity")
+    expect_control(control, 5, lambda payload: payload == b"\x0a")
     expect_control(control, 5, lambda payload: payload == b"\x08")
     after = wait_for_color(video, *green, 1, pts)
     expect_control(control, 4, lambda payload: pts < int.from_bytes(payload, "big") <= after)
+    check_audio(video, control, trace, audio_packets, generation, 2_000_000)
     return {"generatedSource": "H.264 320x180", "visibleBeforeHome": True, "visibleAfterReturn": True,
             "sameVideoSocket": True, "tapReleased": True, "dragReleased": True,
-            "pauseAndResume": True, "frameAcksBeforeAndAfterHome": True}
+            "pauseAndResume": True, "frameAcksBeforeAndAfterHome": True,
+            "opus48kStereo": True, "audioTrackWritesBeforeAndAfterHome": True,
+            "audioDisableAndEnable": True, "resumeWithoutNewOpusConfig": True}
 
 
-def check_attempt(trace, clips):
-
+def check_attempt(trace, fixtures):
     adb("shell", "am", "force-stop", PACKAGE)
     trace.reset()
     fixture_id = secrets.token_hex(4)
@@ -265,15 +342,16 @@ def check_attempt(trace, clips):
                     if "receiver-started" in observed:
                         break
                     time.sleep(0.25)
-                if "receiver-started" in observed and clips is not None:
-                    playback = check_playback(video, control, clips)
+                if "receiver-started" in observed and fixtures is not None:
+                    playback = check_playback(video, control, trace, fixtures)
         if [p for p in observed if p in REQUIRED] != REQUIRED:
             raise RuntimeError("Unexpected phone startup phase order")
         if "foreground-failed" in observed or "transport-failed" in observed:
             raise RuntimeError("Phone reported a startup failure")
         return observed, playback
     except (RuntimeError, TimeoutError, OSError, subprocess.SubprocessError):
-        print(json.dumps({"outcome": "failed", "observedPhases": trace.phases()}), flush=True)
+        print(json.dumps({"outcome": "failed", "observedPhases": trace.phases(),
+                          "audioEvents": trace.audio()}), flush=True)
         raise
     finally:
         adb("forward", "--remove", f"tcp:{port}")
@@ -297,16 +375,16 @@ def main():
     adb("install", str(apk), timeout=60)
     print(json.dumps({"apiLevel": int(adb("shell", "getprop", "ro.build.version.sdk"))}), flush=True)
     try:
-        clips = (generated_clip("red"), generated_clip("lime"))
+        fixtures = (generated_clip("red"), generated_clip("lime"), generated_audio())
     except (OSError, subprocess.SubprocessError, RuntimeError):
-        print(json.dumps({"fixture": "generated H.264", "prepared": False}), flush=True)
+        print(json.dumps({"fixture": "generated H.264 and Opus", "prepared": False}), flush=True)
         raise
-    print(json.dumps({"fixture": "generated H.264", "prepared": True}), flush=True)
+    print(json.dumps({"fixture": "generated H.264 and Opus", "prepared": True}), flush=True)
     trace = PhaseStream()
     try:
         trace.wait_ready()
         for attempt in range(1, 4):
-            observed, playback = check_attempt(trace, clips if attempt == 1 else None)
+            observed, playback = check_attempt(trace, fixtures if attempt == 1 else None)
             print(json.dumps({"attempt": attempt, "phases": observed}), flush=True)
             if playback is not None:
                 print(json.dumps({"playback": playback}), flush=True)
