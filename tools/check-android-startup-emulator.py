@@ -240,22 +240,32 @@ def control_center(hierarchy, label):
 
 def tap_control(label):
     dump = "/data/local/tmp/dskcpy-fixture.xml"
-    try:
-        adb("shell", "uiautomator", "dump", dump, timeout=20)
-        position = control_center(adb("shell", "cat", dump), label)
-    finally:
-        adb("shell", "rm", "-f", dump)
-    adb("shell", "input", "tap", *position)
+    for attempt in range(3):
+        try:
+            adb("shell", "uiautomator", "dump", dump, timeout=20)
+            position = control_center(adb("shell", "cat", dump), label)
+        except (RuntimeError, ET.ParseError, subprocess.TimeoutExpired) as error:
+            if attempt == 2:
+                raise RuntimeError(f"Android control unavailable: {label}") from error
+        else:
+            adb("shell", "input", "tap", *position)
+            return
+        finally:
+            adb("shell", "rm", "-f", dump)
+        time.sleep(0.25)
 
 
 def check_mute(video, control, trace, audio_packets, generation):
     tap_control("Mute phone audio")
+    print(json.dumps({"audioStage": "tapped mute"}), flush=True)
     expect_system_actions(control, 11)
+    print(json.dumps({"audioStage": "mute action acknowledged"}), flush=True)
     audio_before = trace.audio()
     send_audio(video, control, audio_packets, 2_000_000)
     if trace.audio() != audio_before:
         raise RuntimeError("Android audio output restarted while muted")
     tap_control("Enable phone audio")
+    print(json.dumps({"audioStage": "tapped unmute"}), flush=True)
     expect_system_actions(control, 10)
     return check_audio(video, control, trace, audio_packets, generation, 3_000_000)
 
@@ -383,6 +393,7 @@ def check_playback(video, control, trace, fixtures):
     expect_control(control, 4, lambda payload: pts < int.from_bytes(payload, "big") <= after)
     check_audio(video, control, trace, audio_packets, generation, 4_000_000)
     tap_control("Stop session")
+    print(json.dumps({"sessionStage": "tapped Stop"}), flush=True)
     expect_system_actions(control, 9)
     expect_closed(video)
     expect_closed(control)
@@ -431,9 +442,10 @@ def check_attempt(trace, fixtures, *, cold):
         if prior_process is not None and adb("shell", "pidof", PACKAGE) != prior_process:
             raise RuntimeError("New stream after Stop did not use the same Android app process")
         return observed, playback
-    except (RuntimeError, TimeoutError, OSError, subprocess.SubprocessError, ET.ParseError):
+    except (RuntimeError, TimeoutError, OSError, subprocess.SubprocessError, ET.ParseError) as error:
+        detail = str(error) if type(error) is RuntimeError else type(error).__name__
         print(json.dumps({"outcome": "failed", "observedPhases": trace.phases(),
-                          "audioEvents": trace.audio()}), flush=True)
+                          "audioEvents": trace.audio(), "reason": detail}), flush=True)
         raise
     finally:
         adb("forward", "--remove", f"tcp:{port}")
