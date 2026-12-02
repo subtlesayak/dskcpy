@@ -23,7 +23,7 @@ jobs:
           git diff --exit-code 3cb884ca8ea6182f94da6407602f8aaad5aed2b0 -- server gradle build.gradle settings.gradle dskcpy.properties
           sdkmanager 'platforms;android-36' 'build-tools;36.0.0' emulator platform-tools 'system-images;android-36;google_apis;x86_64'
           ./gradlew --no-daemon :server:assembleDebug
-      - name: Verify three ADB display-socket handoffs
+      - name: Verify three ADB handoffs and generated video recovery
         shell: bash
         run: |
           sudo chown "$USER" /dev/kvm

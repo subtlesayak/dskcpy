@@ -5,6 +5,7 @@ import os
 import re
 import secrets
 import socket
+import struct
 import subprocess
 import sys
 import threading
@@ -114,18 +115,93 @@ def read_metadata(port):
     raise RuntimeError("Display metadata did not arrive")
 
 
-def check_attempt(trace):
+def generated_clip(color):
+    result = subprocess.run(
+        ["ffmpeg", "-v", "error", "-nostdin", "-f", "lavfi", "-i",
+         f"color=c={color}:s=320x180:r=10", "-frames:v", "3", "-c:v", "libx264",
+         "-threads", "1", "-profile:v", "baseline", "-preset", "ultrafast",
+         "-tune", "zerolatency", "-x264-params", "aud=1:repeat-headers=1:keyint=1",
+         "-f", "h264", "pipe:1"],
+        capture_output=True, timeout=15, check=True,
+    )
+    start_codes = list(re.finditer(rb"\x00\x00(?:\x00)?\x01", result.stdout))
+    groups = []
+    for index, start in enumerate(start_codes):
+        end = start_codes[index + 1].start() if index + 1 < len(start_codes) else len(result.stdout)
+        nal_type = result.stdout[start.end()] & 31
+        payload = result.stdout[start.start():end]
+        if nal_type == 9:
+            groups.append([])
+        if not groups:
+            raise RuntimeError("Generated clip missing frame delimiters")
+        groups[-1].append((nal_type, payload))
+    if len(groups) != 3 or any(not any(kind == 5 for kind, _ in frame) for frame in groups):
+        raise RuntimeError("Expected three generated H.264 keyframes")
+    config = b"".join(data for kind, data in groups[0] if kind in (7, 8))
+    if not config:
+        raise RuntimeError("Generated clip missing codec configuration")
+    frames = [b"".join(data for kind, data in frame if kind not in (7, 8)) for frame in groups]
+    return config, frames
+
+
+def send_packet(video, flags, pts, payload):
+    video.sendall(struct.pack(">IQI", len(payload), pts, flags) + payload)
+
+
+def color_visible(channel):
+    png = subprocess.run(
+        adb_args("exec-out", "screencap", "-p"), capture_output=True, timeout=5, check=True,
+    ).stdout
+    rgb = subprocess.run(
+        ["ffmpeg", "-v", "error", "-f", "png_pipe", "-i", "pipe:0", "-vf", "scale=32:32",
+         "-frames:v", "1", "-threads", "1", "-pix_fmt", "rgb24", "-f", "rawvideo", "pipe:1"],
+        input=png, capture_output=True, timeout=5, check=True,
+    ).stdout
+    if len(rgb) != 32 * 32 * 3:
+        raise RuntimeError("Unexpected emulator screen sample dimensions")
+    sample = [rgb[(32 * y + x) * 3:(32 * y + x) * 3 + 3] for y in (13, 16, 19) for x in (13, 16, 19)]
+    return sum(pixel[channel] > 160 and all(pixel[i] < 90 for i in range(3) if i != channel) for pixel in sample) >= 8
+
+
+def wait_for_color(video, config, frames, channel, pts):
+    send_packet(video, 1, pts, config)
+    deadline = time.monotonic() + 15
+    while time.monotonic() < deadline:
+        for frame in frames:
+            pts += 100000
+            send_packet(video, 2, pts, frame)
+            time.sleep(0.1)
+        if color_visible(channel):
+            return pts
+    raise RuntimeError("Generated video color was not rendered")
+
+
+def check_playback(video, clips):
+    video.settimeout(3)
+    video.sendall(struct.pack(">IIII", 0x53524431, 1, 320, 180))
+    red, green = clips
+    pts = wait_for_color(video, *red, 0, 0)
+    adb("shell", "input", "keyevent", "KEYCODE_HOME")
+    time.sleep(2)
+    adb("shell", "am", "start", "-W", "-n", f"{PACKAGE}/.reverse.ReverseDisplayActivity")
+    wait_for_color(video, *green, 1, pts)
+    return {"generatedSource": "H.264 320x180", "visibleBeforeHome": True, "visibleAfterReturn": True, "sameVideoSocket": True}
+
+
+def check_attempt(trace, clips):
+
     adb("shell", "am", "force-stop", PACKAGE)
     trace.reset()
     fixture_id = secrets.token_hex(4)
     port = int(adb("forward", "tcp:0", f"localabstract:scrcpy_{fixture_id}"))
     observed = []
+    playback = None
     try:
         adb(
             "shell", "am", "start", "-W", "-f", "0x10008000",
             "-n", f"{PACKAGE}/.reverse.ReverseDisplayActivity", "--es", "scid", fixture_id,
         )
-        with read_metadata(port):
+        with read_metadata(port) as video:
             with socket.create_connection(("127.0.0.1", port), timeout=5):
                 deadline = time.monotonic() + 10
                 while time.monotonic() < deadline:
@@ -133,12 +209,14 @@ def check_attempt(trace):
                     if "receiver-started" in observed:
                         break
                     time.sleep(0.25)
+                if "receiver-started" in observed and clips is not None:
+                    playback = check_playback(video, clips)
         if [p for p in observed if p in REQUIRED] != REQUIRED:
             raise RuntimeError("Unexpected phone startup phase order")
         if "foreground-failed" in observed or "transport-failed" in observed:
             raise RuntimeError("Phone reported a startup failure")
-        return observed
-    except (RuntimeError, TimeoutError, OSError, subprocess.TimeoutExpired):
+        return observed, playback
+    except (RuntimeError, TimeoutError, OSError, subprocess.SubprocessError):
         print(json.dumps({"outcome": "failed", "observedPhases": trace.phases()}), flush=True)
         raise
     finally:
@@ -162,11 +240,15 @@ def main():
     apk = Path(sys.argv[1])
     adb("install", str(apk), timeout=60)
     print(json.dumps({"apiLevel": int(adb("shell", "getprop", "ro.build.version.sdk"))}), flush=True)
+    clips = (generated_clip("red"), generated_clip("lime"))
     trace = PhaseStream()
     try:
         trace.wait_ready()
         for attempt in range(1, 4):
-            print(json.dumps({"attempt": attempt, "phases": check_attempt(trace)}), flush=True)
+            observed, playback = check_attempt(trace, clips if attempt == 1 else None)
+            print(json.dumps({"attempt": attempt, "phases": observed}), flush=True)
+            if playback is not None:
+                print(json.dumps({"playback": playback}), flush=True)
     finally:
         trace.close()
     print(json.dumps({"outcome": "passed", "coldAppLaunches": 3, "physicalDevice": False}), flush=True)
@@ -175,5 +257,5 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except (RuntimeError, TimeoutError, OSError, subprocess.TimeoutExpired):
+    except (RuntimeError, TimeoutError, OSError, subprocess.SubprocessError):
         sys.exit("Startup probe failed. See the sanitized phase output.")
