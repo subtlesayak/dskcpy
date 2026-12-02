@@ -1,17 +1,17 @@
 # Project status and verification
 
-Updated **25 November 2026 (IST)**. This is a dated development snapshot;
-draft branches and their CI results may advance after this update.
-Prebuilt Android, Mac and Windows [preview downloads](downloads.md) are
-available. Desktop apps are unsigned; Mac is not notarized. There is no qualified
-stable desktop release yet. The downloads contain source `ed8d33ef`.
-The newer changes below are available in source. A build, simulated regression
-or short device test qualifies only the behavior it exercised.
+Updated **2 December 2026 (IST)**. This is a dated development snapshot.
+The [December preview downloads](downloads.md) contain tag source `31f751ac`
+and Android 50004. All eight hosted jobs passed on the release tree. The
+desktop apps lack production signing, and the Mac apps are unnotarized.
+See the [support matrix](platform-support.md) for the exact scope of package,
+simulated media and physical-device results.
 
 ## Merged implementation baseline
 
 | PR | Merged source | Change |
 | --- | --- | --- |
+| [#74](https://github.com/subtlesayak/dskcpy/pull/74) | `31f751ac` | Mouse hover, physical keyboard input when the browser picture has focus, and fine trackpad movement. Together with the installable web receiver changes, this is the 2 December preview. |
 | [#60](https://github.com/subtlesayak/dskcpy/pull/60) | `113f53b5` | Installable browser receiver, offline saved-computer list, same-window pairing and trusted-HTTPS LAN pairing. Browser setup over a network works without ADB. Each new stream still requires host approval and an active route to the host. |
 | [#62](https://github.com/subtlesayak/dskcpy/pull/62) | `2eda11d9` | An authorized Android USB launch survives Activity recreation and is delivered once the receiver is visible and the service is bound. The wire protocol and Android version code are unchanged. The historical display-socket stall still needs a physical reproduction. |
 | [#61](https://github.com/subtlesayak/dskcpy/pull/61) | `23aed2ea` | New Mac packages write and verify numeric bundle versions while preserving the preview label in source and release metadata. |
@@ -62,6 +62,20 @@ for source/artifact identity and signing-lineage limits. An Android version bump
 cannot make a differently signed APK a compatible update.
 
 ## Automated verification
+
+### 2 December downloadable preview
+
+The [release verification run](https://github.com/subtlesayak/dskcpy/actions/runs/46833810951)
+passed eight jobs at source `89eb83e5`. The release tag at `31f751ac` has the
+same Git tree. The published Apple-silicon, Intel Mac, Windows x64 and Android
+assets match the release checksums. Android 50004 passed 117 unit tests across
+19 suites. The released APK passed alignment, signature and upgrade
+compatibility checks against 50003. A physical update and retained-data test
+remain open.
+
+A separately signed Mac build with the December receiver changes passed
+direct keyboard input and two-finger scrolling on a physical laptop.
+[Mac test record](testing/mac/README.md#2-december-laptop-input)
 
 ### 25 November merged source
 
