@@ -15,7 +15,7 @@ import { createVideoFeedback } from '../receiver/video-feedback.mjs';
 import { createWindowChooser } from '../receiver/window-chooser.mjs';
 import { createVideoPreference } from '../receiver/video-preference.mjs';
 import { createPresentationUI } from '../receiver/presentation.mjs';
-import { createBrowserKeyboard, keyboardUsage, keyPacket } from '../receiver/keyboard.mjs';
+import { createBrowserKeyboard, keyboardUsage, keyboardModifiers, keyPacket } from '../receiver/keyboard.mjs';
 import { validBrowserInput } from './browser-protocol.mjs';
 
 const source = (await readFile(new URL('../receiver/receiver.mjs', import.meta.url), 'utf8')).replace(/^import .*;\r?\n/gm, '');
@@ -118,7 +118,7 @@ function receiver(t, { portrait = false, lockFails = false, webRtc = false, webC
   const context = vm.createContext({ ...protocol,
     createWindowChooser, createVideoPreference, createPresentationUI,
     createVideoFeedback: options => createVideoFeedback({...options,setTimer:(fn,ms)=>{const timer=setInterval(fn,ms);timers.add(timer);return timer},clearTimer:clearInterval}),
-    createKeyboardShortcuts, shortcutLabel, createDesktopView, createTypingView, createRelativeTrackpad, createBrowserKeyboard, keyboardUsage, keyPacket, receiverIsAway,
+    createKeyboardShortcuts, shortcutLabel, createDesktopView, createTypingView, createRelativeTrackpad, createBrowserKeyboard, keyboardUsage, keyboardModifiers, keyPacket, receiverIsAway,
     createBrowserClipboard: options => createBrowserClipboard({ ...options, setTimer: (fn, ms) => { const timer = setTimeout(fn, ms); timers.add(timer); return timer; }, clearTimer: clearTimeout }),
     rememberedBrowser: options => rememberedBrowser({ ...options, document, location: locationState,
       fetch: (...args) => context.fetch(...args),
@@ -424,6 +424,79 @@ test('select-drag is explicit; adding a second finger cancels the pressed contac
   const count = inputs(h).length; pointer(h, 'pointerup', 1, 100, 180);
   assert.equal(inputs(h).length, count);
   h.$('disconnect').emit('click');
+});
+
+test('focused desktop forwards physical keys and releases them on blur or control disable', t => {
+  const h = receiver(t, { keyboard: true });
+  const canvas = h.$('display');
+  const keys = () => h.socket.sent.filter(packet => Buffer.isBuffer(packet) && packet[0] === 8);
+  pointer(h, 'pointerdown', 1, 200, 200, 'mouse');
+  pointer(h, 'pointerup', 1, 200, 200, 'mouse');
+  assert.equal(h.document.activeElement, canvas);
+  canvas.emit('keydown', { code: 'KeyA', key: 'a' });
+  canvas.emit('keyup', { code: 'KeyA', key: 'a' });
+  canvas.emit('keydown', { code: 'Tab', key: 'Tab' });
+  canvas.emit('keydown', { code: 'ShiftLeft', key: 'Shift', shiftKey: true });
+  canvas.emit('blur');
+  canvas.emit('keyup', { code: 'ShiftLeft', key: 'Shift' });
+  canvas.emit('keydown', { code: 'KeyB', key: 'b' });
+  h.$('touch').emit('click');
+  canvas.emit('keydown', { code: 'KeyC', key: 'c' });
+  assert.deepEqual(keys().map(packet => [packet[1], packet.readUInt16BE(2), packet[4]]),
+    [[0, 4, 0], [1, 4, 0], [0, 225, 2], [2, 0, 0], [0, 5, 0], [2, 0, 0]]);
+});
+
+test('precision trackpad wheel accumulates subpixel movement in either pointer mode', t => {
+  for (const trackpadMode of [false, true]) {
+    const h = receiver(t);
+    if (trackpadMode) h.$('trackpad-mode').emit('click');
+    const wheel = () => h.$('display').emit('wheel', { clientX: 200, clientY: 200, deltaX: 0, deltaY: 0.25, deltaMode: 0 });
+    wheel(); wheel(); wheel();
+    assert.equal(inputs(h).length, 0);
+    wheel();
+    const [packet] = inputs(h);
+    assert.equal(inputs(h).length, 1);
+    assert.equal(packet[0], 7);
+    assert.equal(packet.readInt32BE(17), 1);
+    wheel(); wheel();
+    h.$('touch').emit('click');
+    h.$('touch').emit('click');
+    wheel(); wheel();
+    assert.equal(inputs(h).length, 1);
+  }
+});
+
+test('direct mouse hover sends only the latest position, with no click or scroll', async t => {
+  const h = receiver(t);
+  const move = (x, y, pointerType = 'mouse', buttons = 0) =>
+    h.$('display').emit('pointermove', { pointerType, buttons, pointerId: 1, clientX: x, clientY: y });
+  move(40, 70); move(110, 160); move(220, 310, 'touch'); move(240, 330, 'mouse', 2);
+  assert.equal(inputs(h).length, 0);
+  await new Promise(resolve => setTimeout(resolve, 25));
+  const [hover] = inputs(h);
+  assert.equal(inputs(h).length, 1);
+  assert.equal(validBrowserInput(hover, 640, 480), true);
+  assert.equal(hover[0], 7);
+  assert.equal(hover.readUInt32BE(1), 88);
+  assert.equal(hover.readUInt32BE(5), 154);
+  assert.equal(hover.readInt32BE(13), 0);
+  assert.equal(hover.readInt32BE(17), 0);
+
+  move(50, 70);
+  pointer(h, 'pointerdown', 1, 80, 100, 'mouse');
+  pointer(h, 'pointermove', 1, 90, 110, 'mouse');
+  pointer(h, 'pointerup', 1, 90, 110, 'mouse');
+  assert.deepEqual(inputs(h).slice(1).map(data => data[0] === 7 ? 'hover' : data[1]), ['hover', 0, 2, 1]);
+  move(100, 120);
+  h.$('touch').emit('click');
+  move(120, 140);
+  await new Promise(resolve => setTimeout(resolve, 25));
+  assert.equal(inputs(h).length, 5);
+
+  const view = receiver(t, { viewOnly: true });
+  view.$('display').emit('pointermove', { pointerType: 'mouse', buttons: 0, pointerId: 1, clientX: 110, clientY: 160 });
+  await new Promise(resolve => setTimeout(resolve, 25));
+  assert.equal(inputs(view).length, 0);
 });
 
 test('touch off suppresses gestures and mouse drags retain ordinary contact behavior', (t) => {
