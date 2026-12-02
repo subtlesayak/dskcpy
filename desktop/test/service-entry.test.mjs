@@ -51,12 +51,22 @@ test('production service IPC carries only role status and rejects malformed pres
     assert.deepEqual(malformed, { id:3, ok:false });
     assert.deepEqual(inviteBodies, [{ browserTransport: 'internet', browserClipboard: false, browserAdaptiveVideo: true,
       maxSize: 1600, maxFps: 30, bitRateMbps: 8 }]);
-    const clarity = await request('invite', fixtureStatus, { videoProfile: 'clarity', maxSize: 3840 });
-    assert.equal(clarity.ok, true);
-    assert.deepEqual(inviteBodies[1], { browserTransport: 'internet', browserClipboard: false, browserAdaptiveVideo: true,
-      maxSize: 1920, maxFps: 30, bitRateMbps: 12 });
+    const profiles = [
+      ['clarity', 1920, 30, 12],
+      ['motion', 1920, 60, 16],
+      ['uhd', 3840, 30, 24],
+      ['uhd-motion', 3840, 60, 40],
+    ];
+    for (const [videoProfile, maxSize, maxFps, bitRateMbps] of profiles) {
+      const response = await request('invite', fixtureStatus, { videoProfile, maxSize: 9000, maxFps: 240, bitRateMbps: 64 });
+      assert.equal(response.ok, true);
+      assert.deepEqual(inviteBodies.at(-1), {
+        browserTransport: 'internet', browserClipboard: false, browserAdaptiveVideo: true,
+        maxSize, maxFps, bitRateMbps,
+      });
+    }
     assert.equal((await request('invite', fixtureStatus, { videoProfile: 'custom' })).ok, false);
-    assert.equal(inviteBodies.length, 2);
+    assert.equal(inviteBodies.length, profiles.length + 1);
   } finally { await worker.terminate(); await rm(directory, { recursive:true, force:true }); }
 });
 

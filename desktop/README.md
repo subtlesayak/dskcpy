@@ -6,11 +6,19 @@ person to restart the host after every connection.
 
 The everyday flow is **Open dskcpy → Choose USB cable or Private network → Start sharing**. USB opens the receiver on the authorized Android phone; private connections use a link or QR.
 
-Before starting a new share, choose **Video quality**. **Balanced** caps the
-longer edge at 1600 pixels at 30 FPS with an 8 Mbps bitrate target.
-**Sharper text** raises the cap to 1920 pixels at 30 FPS and the bitrate target
-to 12 Mbps. The host display and connection determine the picture the receiver
-gets, and automatic adjustments can lower its frame rate or bitrate.
+Before starting a new share, choose **Video quality**.
+
+| Preset | Longer edge cap | Frame rate cap | Video bitrate target |
+| --- | ---: | ---: | ---: |
+| Balanced (default) | 1600 px | 30 FPS | 8 Mbps |
+| Sharper text | 1920 px | 30 FPS | 12 Mbps |
+| Smoother motion (60 FPS) | 1920 px | 60 FPS | 16 Mbps |
+| 4K (30 FPS) | 3840 px | 30 FPS | 24 Mbps |
+| 4K (60 FPS) | 3840 px | 60 FPS | 40 Mbps |
+
+The captured display sets the maximum resolution. Actual frame rate and picture
+quality depend on the host, receiver and connection. Automatic adjustments can
+lower the frame rate or bitrate during sharing.
 
 First launch walks through the next required screen/control permission and the
 existing private connection setup. Each step explains what it allows and has

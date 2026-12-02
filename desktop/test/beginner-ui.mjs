@@ -62,11 +62,13 @@ try {
       await page.getByRole('button', { name: 'Cancel invitation', exact: true }).click();
       await page.getByRole('button', { name: 'Start sharing', exact: true }).waitFor();
       const quality = page.getByRole('combobox', { name: 'Video quality' });
-      await quality.selectOption('clarity');
-      await page.getByRole('button', { name: 'Start sharing', exact: true }).click();
-      await page.getByRole('img', { name: /Scan with/ }).waitFor();
-      assert.equal(await page.evaluate(() => window.__requestedVideoProfile), 'clarity');
-      await page.getByRole('button', { name: 'Cancel invitation', exact: true }).click();
+      for (const profile of ['clarity', 'motion', 'uhd', 'uhd-motion']) {
+        await quality.selectOption(profile);
+        await page.getByRole('button', { name: 'Start sharing', exact: true }).click();
+        await page.getByRole('img', { name: /Scan with/ }).waitFor();
+        assert.equal(await page.evaluate(() => window.__requestedVideoProfile), profile);
+        await page.getByRole('button', { name: 'Cancel invitation', exact: true }).click();
+      }
       await page.getByText('Startup', { exact: true }).click();
       const startup = page.getByRole('checkbox', { name: 'Open dskcpy when I sign in', exact: true });
       await startup.check(); assert.equal(await startup.isChecked(), true);
