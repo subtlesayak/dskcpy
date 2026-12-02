@@ -1,4 +1,4 @@
-import { channelToken, computerName, directoryMessage, nonce, pairedAppIntent, pairedComputersKey, proveComputer, publicIdentity, readPairedComputers, receiverAddress } from './computers-common.mjs';
+import { channelToken, computerName, directoryMessage, nonce, pairedAppIntent, pairedComputersKey, proveComputer, publicIdentity, readPairedComputers, receiverAddress, updatePairedComputers } from './computers-common.mjs';
 
 const $ = id => document.getElementById(id);
 const list = $('paired-computers'), feedback = $('directory-status'), dialog = $('edit-computer');
@@ -16,14 +16,19 @@ const labels = {
 };
 const availability = new Set(['reachable', 'offline', 'unavailable', 'changed', 'pairing-required', 'busy', 'paused', 'update-required']);
 const statusById = new Map();
-let computers = readPairedComputers(), active, edit, checking = false;
+let computers = readPairedComputers(), active, edit, checking = false, storageAvailable = true, refreshPending = false;
 
-function persist() {
-  try { localStorage.setItem(pairedComputersKey, JSON.stringify(computers)); return true; } catch { return false; }
+async function persist(change) {
+  const result = await updatePairedComputers(change, computers, storageAvailable);
+  computers = result.computers;
+  storageAvailable = result.saved;
+  return result;
 }
 const say = text => { if (feedback.textContent !== text) feedback.textContent = text; };
 const get = id => computers.find(item => item.fingerprint === id);
 const current = item => get(item.fingerprint) === item;
+const samePairing = (item, previous) => item.fingerprint === previous.fingerprint
+  && item.origin === previous.origin && item.binding === previous.binding && item.pairingId === previous.pairingId;
 function element(tag, text) {
   const item = document.createElement(tag);
   item.textContent = text;
@@ -82,6 +87,17 @@ async function checkReachability(announce = false) {
   }));
   checking = false; render();
   if (announce && !active) say('Reachability checked. Open a computer to check whether it can accept requests.');
+  refreshDirectory();
+}
+function refreshDirectory() {
+  if (!refreshPending || !storageAvailable || active || edit || checking) return;
+  refreshPending = false;
+  const latest = readPairedComputers(computers);
+  for (const computer of computers) {
+    if (!latest.some(item => samePairing(item, computer))) statusById.delete(computer.fingerprint);
+  }
+  computers = latest;
+  render(); void checkReachability();
 }
 function showEdit(computer, property, trigger) {
   edit = { computer, property, trigger };
@@ -94,7 +110,12 @@ function showEdit(computer, property, trigger) {
   dialog.showModal(); editInput.focus();
 }
 $('cancel-edit').addEventListener('click', () => dialog.close());
-dialog.addEventListener('close', () => { const previous = edit; edit = null; previous?.trigger?.focus(); });
+dialog.addEventListener('close', () => {
+  const previous = edit;
+  edit = null;
+  previous?.trigger?.focus();
+  refreshDirectory();
+});
 $('edit-computer-form').addEventListener('submit', async event => {
   event.preventDefault();
   const change = edit;
@@ -102,36 +123,48 @@ $('edit-computer-form').addEventListener('submit', async event => {
   const { computer, property } = change;
   const value = editInput.value.normalize('NFC').trim();
   const invalid = text => { editInput.setAttribute('aria-invalid', 'true'); editError.textContent = text; editInput.focus(); };
+  let replacement;
   if (property === 'name') {
     if (!computerName(value)) { invalid('Enter a computer name of 1–60 characters.'); return; }
-    computer.name = value;
+    replacement = latest => ({ ...latest, name: value });
   } else {
     const address = receiverAddress(value);
     if (!address) { invalid('Enter the computer’s HTTPS address.'); return; }
     if (address.origin === computer.origin) { dialog.close(); return; }
     editError.textContent = 'Verifying the new address…';
     const phase = await reachability({ ...computer, origin: address.origin });
-    if (edit !== change || !current(computer)) return;
+    if (edit !== change) return;
     if (phase !== 'reachable') { invalid(phase === 'changed' ? 'This address belongs to a different computer.' : 'Could not verify the new address.'); return; }
-    computer.origin = address.origin; computer.binding = null;
-    delete computer.pairingId;
-    statusById.set(computer.fingerprint, 'pairing-required');
+    replacement = latest => {
+      const updated = { ...latest, origin: address.origin, binding: null };
+      delete updated.pairingId;
+      return updated;
+    };
   }
-  const persisted = persist();
+  const { saved, changed } = await persist(latest => {
+    if (edit !== change || !latest.some(item => samePairing(item, computer))) return null;
+    return latest.map(item => samePairing(item, computer) ? replacement(item) : item);
+  });
+  if (edit !== change) return;
+  if (changed && property === 'address') statusById.set(computer.fingerprint, 'pairing-required');
   dialog.close(); render();
   list.querySelector(`[data-fingerprint="${computer.fingerprint}"] [data-action="${property === 'name' ? 'rename' : 'address'}"]`)?.focus();
-  say(persisted ? (property === 'name' ? 'Name saved.' : 'Address verified. Pair again at the new address.') : 'Changed for this visit. Browser storage is unavailable.');
+  say(!changed ? 'This computer changed in another tab. Check the list and try again.'
+    : saved ? (property === 'name' ? 'Name saved.' : 'Address verified. Pair again at the new address.') : 'Changed for this visit. Browser storage is unavailable.');
 });
 
-function remove(computer) {
-  computers = computers.filter(item => item !== computer);
-  statusById.delete(computer.fingerprint);
-  persist();
+async function remove(computer) {
+  const { changed } = await persist(latest => latest.some(item => samePairing(item, computer))
+    ? latest.filter(item => !samePairing(item, computer)) : null);
+  if (changed) statusById.delete(computer.fingerprint);
+  return changed;
 }
 async function forget(computer) {
   if (!computer.binding || ['offline', 'unavailable', 'changed'].includes(statusById.get(computer.fingerprint))) {
     if (!window.confirm(`Remove ${computer.name} from this list? You can revoke any old pairing on the computer.`)) return;
-    remove(computer); render(); addressInput.focus(); say('Computer removed from this list.'); return;
+    const removed = await remove(computer);
+    render(); addressInput.focus();
+    say(removed ? 'Computer removed from this list.' : 'This computer changed in another tab. Check the list and try again.'); return;
   }
   if (window.confirm(`Forget ${computer.name} and revoke this browser’s pairing?`))
     await openReceiver(new URL(computer.origin), 'forget', computer);
@@ -142,6 +175,7 @@ function stop(job, message) {
   clearInterval(job.timer); active = null; cancelButton.hidden = true;
   render(); say(message);
   if (job.computer) list.querySelector(`[data-fingerprint="${job.computer.fingerprint}"] [data-action="${job.action}"]`)?.focus();
+  refreshDirectory();
 }
 function message(job, action) {
   job.popup.postMessage({ scope: directoryMessage, id: job.id, action, binding: job.computer?.binding,
@@ -214,18 +248,31 @@ window.addEventListener('message', async event => {
     }
     job.saving = true;
     const entry = { fingerprint: saved.fingerprint, publicKey: saved.publicKey, origin: job.origin,
-      binding: value.binding, name: get(saved.fingerprint)?.name || saved.name };
+      binding: value.binding, name: saved.name };
     const phase = await reachability(entry);
     if (active !== job) return;
     if (phase !== 'reachable') { stop(job, 'Could not verify the computer’s identity.'); return; }
-    computers = computers.filter(item => item.fingerprint !== entry.fingerprint);
-    computers.push(entry); statusById.set(entry.fingerprint, phase);
-    stop(job, persist() ? `${entry.name} added.` : `${entry.name} added for this visit. Browser storage is unavailable.`);
+    const result = await persist(latest => {
+      if (active !== job || (job.computer && !latest.some(item => samePairing(item, job.computer)))) return null;
+      const existing = latest.find(item => item.fingerprint === entry.fingerprint);
+      if (!existing && latest.length >= 16) return null;
+      entry.name = existing?.name || entry.name;
+      return [...latest.filter(item => item !== existing), entry];
+    });
+    if (!result.changed) { stop(job, 'The saved list changed. Check the list and try again.'); return; }
+    statusById.set(entry.fingerprint, phase);
+    stop(job, result.saved ? `${entry.name} added.` : `${entry.name} added for this visit. Browser storage is unavailable.`);
     return;
   }
   if (value.action !== 'result' || !job.computer || !Object.hasOwn(labels, value.phase)) return;
   if (availability.has(value.phase)) statusById.set(job.computer.fingerprint, value.phase);
-  if (job.action === 'forget' && value.phase === 'forgotten') remove(job.computer);
+  if (job.action === 'forget' && value.phase === 'forgotten') {
+    if (job.saving) return;
+    job.saving = true;
+    if (!await remove(job.computer)) {
+      job.popup.close(); stop(job, 'This computer changed in another tab. Check the saved pairing.'); return;
+    }
+  }
   if (job.action === 'status' || (job.action === 'forget' && value.phase === 'forgotten')) job.popup.close();
   stop(job, labels[value.phase]);
 });
@@ -251,12 +298,16 @@ cancelButton.addEventListener('click', () => {
 
 render();
 void checkReachability();
+window.addEventListener('storage', event => {
+  if (event.storageArea !== localStorage || (event.key !== pairedComputersKey && event.key !== null)) return;
+  refreshPending = true;
+  refreshDirectory();
+});
 window.addEventListener('pageshow', event => {
-  if (!event.persisted || active || edit) return;
+  if (!event.persisted) return;
   // Back can restore the pre-pairing directory from the browser's page cache.
-  computers = readPairedComputers();
-  statusById.clear();
-  render(); void checkReachability();
+  refreshPending = true;
+  refreshDirectory();
 });
 
 if (location.protocol === 'https:' && 'serviceWorker' in navigator) {

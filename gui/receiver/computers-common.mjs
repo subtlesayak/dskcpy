@@ -20,12 +20,28 @@ export function receiverAddress(value, invitation = false) {
   } catch { return null; }
 }
 
-export function readPairedComputers() {
+export function readPairedComputers(fallback = []) {
   try {
     const saved = JSON.parse(localStorage.getItem(pairedComputersKey));
     return Array.isArray(saved) ? saved.slice(0, 16).filter(item => publicIdentity(item) && computerName(item.name)
       && receiverAddress(item.origin)?.origin === item.origin && (item.binding === null || channelToken(item.binding))) : [];
-  } catch { return []; }
+  } catch { return fallback; }
+}
+
+export async function updatePairedComputers(change, fallback = [], storageAvailable = true) {
+  function update() {
+    const latest = storageAvailable ? readPairedComputers(fallback) : fallback;
+    const next = change(latest);
+    if (!next) return { computers: latest, changed: false, saved: storageAvailable };
+    if (storageAvailable) {
+      try {
+        localStorage.setItem(pairedComputersKey, JSON.stringify(next));
+        return { computers: next, changed: true, saved: true };
+      } catch { /* Keep the edited list available for this visit. */ }
+    }
+    return { computers: next, changed: true, saved: false };
+  }
+  return storageAvailable && navigator.locks ? navigator.locks.request(pairedComputersKey, update) : update();
 }
 
 const unbase64url = value => Uint8Array.from(atob(value.replaceAll('-', '+').replaceAll('_', '/')), c => c.charCodeAt(0));
