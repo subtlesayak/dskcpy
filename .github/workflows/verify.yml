@@ -71,34 +71,28 @@ jobs:
           node desktop/test/window-host-ui.mjs
           node desktop/test/video-preference-ui.mjs chromium
           node desktop/test/host-presentation-ui.mjs chromium
-      - name: Set up Firefox and check paired browser access
-        id: firefox_pairing
+      - name: Check Firefox pairing and automatic media receiving
         if: runner.os == 'Linux'
         env:
           PLAYWRIGHT_BROWSERS_PATH: desktop/.browsers
         run: |
           node desktop/node_modules/playwright/cli.js install --with-deps firefox
-          sudo apt-get install -y ffmpeg
+          sudo apt-get install -y ffmpeg pulseaudio pulseaudio-utils
           node desktop/test/paired-computers-ui.mjs firefox
-      - name: Check Firefox native WebRTC receiving
-        if: runner.os == 'Linux' && steps.firefox_pairing.outcome == 'success'
-        env:
-          PLAYWRIGHT_BROWSERS_PATH: desktop/.browsers
-        run: node desktop/test/browser-media-ui.mjs firefox webrtc
-      - name: Check Firefox WebCodecs receiving separately
-        if: ${{ !cancelled() && runner.os == 'Linux' && steps.firefox_pairing.outcome == 'success' }}
-        env:
-          PLAYWRIGHT_BROWSERS_PATH: desktop/.browsers
-        run: node desktop/test/browser-media-ui.mjs firefox webcodecs
-      - name: Report Firefox generated-media diagnostics
-        if: failure() && runner.os == 'Linux' && steps.firefox_pairing.outcome == 'success'
-        run: |
-          for transport in webrtc webcodecs; do
-            report="desktop/out/browser-media-firefox-$transport/failure.json"
-            if [ -f "$report" ]; then
-              jq '{engine,transport,browserVersion,failure,counts,brokerModes,inbound,state:{videoCodecs:.state.videoCodecs,peers:.state.peers,video:.state.video}}' "$report"
-            fi
-          done
+          pulseaudio --start --exit-idle-time=-1
+          sink_module=$(pactl load-module module-null-sink sink_name=dskcpy_fixture rate=48000 channels=2)
+          trap 'pactl unload-module "$sink_module"' EXIT
+          pactl set-default-sink dskcpy_fixture
+          PULSE_SINK=dskcpy_fixture node desktop/test/browser-media-ui.mjs firefox auto
+      - name: Preserve sanitized Firefox synthetic-media results
+        if: ${{ !cancelled() && runner.os == 'Linux' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: firefox-synthetic-media
+          path: |
+            desktop/out/browser-media-firefox-auto/result.json
+            desktop/out/browser-media-firefox-auto/failure.json
+          if-no-files-found: ignore
       - name: Artifact identity and upgrade preflight regressions
         run: node --test tools/*.test.mjs
 
@@ -128,6 +122,7 @@ jobs:
         run: |
           node desktop/test/browser-media-ui.mjs chromium webrtc
           node desktop/test/browser-media-ui.mjs chromium webcodecs
+          node desktop/test/browser-media-ui.mjs chromium no-native-h264
           node desktop/test/browser-media-ui.mjs webkit webcodecs
           node desktop/test/browser-media-ui.mjs chromium fallback
           node desktop/test/browser-media-ui.mjs chromium connected-fallback

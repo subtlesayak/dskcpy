@@ -15,7 +15,8 @@ import { createVideoFeedback } from '../receiver/video-feedback.mjs';
 import { createWindowChooser } from '../receiver/window-chooser.mjs';
 import { createVideoPreference } from '../receiver/video-preference.mjs';
 import { createPresentationUI } from '../receiver/presentation.mjs';
-import { createBrowserKeyboard, keyboardUsage, keyPacket } from '../receiver/keyboard.mjs';
+import { createBrowserKeyboard, keyboardUsage, keyboardModifiers, keyPacket } from '../receiver/keyboard.mjs';
+import { preferredBrowserMediaMode } from '../receiver/rtc.mjs';
 import { validBrowserInput } from './browser-protocol.mjs';
 
 const source = (await readFile(new URL('../receiver/receiver.mjs', import.meta.url), 'utf8')).replace(/^import .*;\r?\n/gm, '');
@@ -23,7 +24,7 @@ const parameters = new Uint8Array([0, 0, 1, 0x67, 0x64, 0, 0x28, 0, 0, 1, 0x68, 
 
 // Deterministic lifecycle tests against the actual receiver script. These model
 // delayed browser callbacks; rendered/device QA is separate from this harness.
-function receiver(t, { portrait = false, lockFails = false, webRtc = false, webCodecs = true, qrKey = '', keyboard = false, pointerButtons = false, viewOnly = false, visualHeight = 0, webAudio = false, textFocus = false, keyboardStatus = false, clipboard = false, clipboardAPI = undefined, virtualKeyboard = null, now = () => Date.now(), resumable = false, mediaFallback = false, adaptiveVideo = false, windowSwitch = false, windowAudio = false, touchScrollSpeed = 1, scrollStorage = undefined, rtcOffer = async () => {} } = {}) {
+function receiver(t, { portrait = false, lockFails = false, webRtc = false, rtcVideoCodecs, webCodecs = true, qrKey = '', keyboard = false, pointerButtons = false, viewOnly = false, visualHeight = 0, webAudio = false, textFocus = false, keyboardStatus = false, clipboard = false, clipboardAPI = undefined, virtualKeyboard = null, now = () => Date.now(), resumable = false, mediaFallback = false, adaptiveVideo = false, windowSwitch = false, windowAudio = false, touchScrollSpeed = 1, scrollStorage = undefined, rtcOffer = async () => {} } = {}) {
   const timers = new Set(), sockets = [], decoders = [], orientation = [], rtcReceivers = [];
   let resize;
   const animationFrames = [];
@@ -114,16 +115,21 @@ function receiver(t, { portrait = false, lockFails = false, webRtc = false, webC
   if (visualHeight) { window.visualViewport = new Target(); window.visualViewport.height = visualHeight; }
   if (webCodecs) { window.VideoDecoder = Decoder; window.EncodedVideoChunk = true; }
   if (webRtc) window.RTCPeerConnection = true;
+  if (rtcVideoCodecs) window.RTCRtpReceiver = { getCapabilities(kind) {
+    assert.equal(kind, 'video');
+    return { codecs: rtcVideoCodecs.map(mimeType => ({ mimeType })) };
+  } };
   window.history = { replaceState(_state, _title, url) { locationState.hash = ''; historyChanges.push(url); } };
   const context = vm.createContext({ ...protocol,
     createWindowChooser, createVideoPreference, createPresentationUI,
     createVideoFeedback: options => createVideoFeedback({...options,setTimer:(fn,ms)=>{const timer=setInterval(fn,ms);timers.add(timer);return timer},clearTimer:clearInterval}),
-    createKeyboardShortcuts, shortcutLabel, createDesktopView, createTypingView, createRelativeTrackpad, createBrowserKeyboard, keyboardUsage, keyPacket, receiverIsAway,
+    createKeyboardShortcuts, shortcutLabel, createDesktopView, createTypingView, createRelativeTrackpad, createBrowserKeyboard, keyboardUsage, keyboardModifiers, keyPacket, receiverIsAway,
     createBrowserClipboard: options => createBrowserClipboard({ ...options, setTimer: (fn, ms) => { const timer = setTimeout(fn, ms); timers.add(timer); return timer; }, clearTimer: clearTimeout }),
     rememberedBrowser: options => rememberedBrowser({ ...options, document, location: locationState,
       fetch: (...args) => context.fetch(...args),
       setTimeout: (fn, ms) => { const timer = setTimeout(fn, ms); timers.add(timer); return timer; }, clearTimeout }),
     createVideoReceiver: (options) => createVideoReceiver({ ...options, Decoder }),
+    preferredBrowserMediaMode,
     createRtcReceiver: options => { const value = { ...options, closed: false, offer: async description => rtcOffer(description), close() { this.closed = true; } }; rtcReceivers.push(value); return value; },
     navigator: { virtualKeyboard, clipboard: clipboardAPI }, window, document, WebSocket: Socket, VideoDecoder: Decoder, AudioDecoder: SoundDecoder, AudioContext,
     EncodedAudioChunk: class { constructor(value) { Object.assign(this, value); } },
@@ -144,7 +150,7 @@ function receiver(t, { portrait = false, lockFails = false, webRtc = false, webC
   t.after(() => { for (const timer of timers) clearTimeout(timer); });
   if (!qrKey) { $('session-key').value = 'x'.repeat(32); $('join-form').emit('submit'); }
   const socket = sockets[0]; socket.emit('open');
-  socket.emit('message', { data: JSON.stringify({ type: 'authenticated', keyboard, pointerButtons, viewOnly, textFocus, keyboardStatus, clipboard, mediaFallback, adaptiveVideo, windowSwitch, windowAudio, mediaMode: webRtc ? 'webrtc' : 'webcodecs' }) });
+  socket.emit('message', { data: JSON.stringify({ type: 'authenticated', keyboard, pointerButtons, viewOnly, textFocus, keyboardStatus, clipboard, mediaFallback, adaptiveVideo, windowSwitch, windowAudio, mediaMode: socket.url.endsWith('/webrtc') ? 'webrtc' : 'webcodecs' }) });
   const header = new ArrayBuffer(16), view = new DataView(header);
   view.setUint32(0, 0x53524431); view.setUint32(4, 1); view.setUint32(8, 640); view.setUint32(12, 480);
   socket.emit('message', { data: header });
@@ -157,6 +163,23 @@ function receiver(t, { portrait = false, lockFails = false, webRtc = false, webC
   return { context, $, document, window, socket, sockets, locationState, decoders, rtcReceivers, media, orientation, historyChanges, cssVariables, soundDecoders, audioSources, audioContexts,
     notifyResize: () => resize(), flushResize, animationFrames, reflow: () => { resize(); flushResize(); } };
 }
+
+test('browser uses WebCodecs directly when WebRTC reports no H.264', t => {
+  const h = receiver(t, { webRtc: true, rtcVideoCodecs: ['video/VP8', 'video/VP9', 'video/AV1'] });
+  assert.equal(h.socket.url, 'wss://receiver.test/stream');
+  assert.equal(h.socket.protocols.length, 0);
+});
+
+test('native H.264 stays preferred and unknown capabilities still allow negotiation', () => {
+  const platform = { RTCPeerConnection: true, VideoDecoder: true, EncodedVideoChunk: true,
+    RTCRtpReceiver: { getCapabilities: () => ({ codecs: [{ mimeType: 'video/h264' }] }) } };
+  assert.equal(preferredBrowserMediaMode(platform), 'webrtc');
+  platform.RTCRtpReceiver.getCapabilities = () => { throw new Error('Unavailable'); };
+  assert.equal(preferredBrowserMediaMode(platform), 'webrtc');
+  platform.RTCRtpReceiver.getCapabilities = () => ({ codecs: [] });
+  delete platform.EncodedVideoChunk;
+  assert.equal(preferredBrowserMediaMode(platform), null);
+});
 
 test('power action requires confirmation; Cancel keeps the stream and Accept stops it', t => {
   const h = receiver(t, { keyboard: true }); let prompts = 0;
@@ -424,6 +447,79 @@ test('select-drag is explicit; adding a second finger cancels the pressed contac
   const count = inputs(h).length; pointer(h, 'pointerup', 1, 100, 180);
   assert.equal(inputs(h).length, count);
   h.$('disconnect').emit('click');
+});
+
+test('focused desktop forwards physical keys and releases them on blur or control disable', t => {
+  const h = receiver(t, { keyboard: true });
+  const canvas = h.$('display');
+  const keys = () => h.socket.sent.filter(packet => Buffer.isBuffer(packet) && packet[0] === 8);
+  pointer(h, 'pointerdown', 1, 200, 200, 'mouse');
+  pointer(h, 'pointerup', 1, 200, 200, 'mouse');
+  assert.equal(h.document.activeElement, canvas);
+  canvas.emit('keydown', { code: 'KeyA', key: 'a' });
+  canvas.emit('keyup', { code: 'KeyA', key: 'a' });
+  canvas.emit('keydown', { code: 'Tab', key: 'Tab' });
+  canvas.emit('keydown', { code: 'ShiftLeft', key: 'Shift', shiftKey: true });
+  canvas.emit('blur');
+  canvas.emit('keyup', { code: 'ShiftLeft', key: 'Shift' });
+  canvas.emit('keydown', { code: 'KeyB', key: 'b' });
+  h.$('touch').emit('click');
+  canvas.emit('keydown', { code: 'KeyC', key: 'c' });
+  assert.deepEqual(keys().map(packet => [packet[1], packet.readUInt16BE(2), packet[4]]),
+    [[0, 4, 0], [1, 4, 0], [0, 225, 2], [2, 0, 0], [0, 5, 0], [2, 0, 0]]);
+});
+
+test('precision trackpad wheel accumulates subpixel movement in either pointer mode', t => {
+  for (const trackpadMode of [false, true]) {
+    const h = receiver(t);
+    if (trackpadMode) h.$('trackpad-mode').emit('click');
+    const wheel = () => h.$('display').emit('wheel', { clientX: 200, clientY: 200, deltaX: 0, deltaY: 0.25, deltaMode: 0 });
+    wheel(); wheel(); wheel();
+    assert.equal(inputs(h).length, 0);
+    wheel();
+    const [packet] = inputs(h);
+    assert.equal(inputs(h).length, 1);
+    assert.equal(packet[0], 7);
+    assert.equal(packet.readInt32BE(17), 1);
+    wheel(); wheel();
+    h.$('touch').emit('click');
+    h.$('touch').emit('click');
+    wheel(); wheel();
+    assert.equal(inputs(h).length, 1);
+  }
+});
+
+test('direct mouse hover sends only the latest position, with no click or scroll', async t => {
+  const h = receiver(t);
+  const move = (x, y, pointerType = 'mouse', buttons = 0) =>
+    h.$('display').emit('pointermove', { pointerType, buttons, pointerId: 1, clientX: x, clientY: y });
+  move(40, 70); move(110, 160); move(220, 310, 'touch'); move(240, 330, 'mouse', 2);
+  assert.equal(inputs(h).length, 0);
+  await new Promise(resolve => setTimeout(resolve, 25));
+  const [hover] = inputs(h);
+  assert.equal(inputs(h).length, 1);
+  assert.equal(validBrowserInput(hover, 640, 480), true);
+  assert.equal(hover[0], 7);
+  assert.equal(hover.readUInt32BE(1), 88);
+  assert.equal(hover.readUInt32BE(5), 154);
+  assert.equal(hover.readInt32BE(13), 0);
+  assert.equal(hover.readInt32BE(17), 0);
+
+  move(50, 70);
+  pointer(h, 'pointerdown', 1, 80, 100, 'mouse');
+  pointer(h, 'pointermove', 1, 90, 110, 'mouse');
+  pointer(h, 'pointerup', 1, 90, 110, 'mouse');
+  assert.deepEqual(inputs(h).slice(1).map(data => data[0] === 7 ? 'hover' : data[1]), ['hover', 0, 2, 1]);
+  move(100, 120);
+  h.$('touch').emit('click');
+  move(120, 140);
+  await new Promise(resolve => setTimeout(resolve, 25));
+  assert.equal(inputs(h).length, 5);
+
+  const view = receiver(t, { viewOnly: true });
+  view.$('display').emit('pointermove', { pointerType: 'mouse', buttons: 0, pointerId: 1, clientX: 110, clientY: 160 });
+  await new Promise(resolve => setTimeout(resolve, 25));
+  assert.equal(inputs(view).length, 0);
 });
 
 test('touch off suppresses gestures and mouse drags retain ordinary contact behavior', (t) => {

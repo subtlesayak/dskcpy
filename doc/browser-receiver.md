@@ -280,6 +280,11 @@ for capture retirement, Stop/permission vetoes and memory-only last-viewed previ
 Target-relative window control remains unavailable. The separate application-audio
 opt-in still requires physical capture and playback qualification.
 
+In a full-desktop session with keyboard control, click the shared picture in
+direct pointer mode to type with a physical keyboard. Tab can move focus back
+to the browser controls. Use the Keyboard panel for mobile typing, composed
+text, or the local text preview.
+
 For a full-desktop Mac or matching Windows session on a receiving device, select **Keyboard** and keep **Type on the
 computer** focused. Physical navigation/function keys and shortcuts use paired
 key events; ordinary text and completed IME composition use bounded Unicode
@@ -334,6 +339,11 @@ Window selection is also available through
 ephemeral local choices, not remembered identities.
 
 ## Bounded WebCodecs recovery
+
+When the browser lists its WebRTC video codecs and H.264 is absent, the
+receiver can start directly with WebCodecs if the browser exposes its video
+decoder. The receiver still checks the actual stream's H.264 configuration.
+WebCodecs audio depends on the browser's Opus decoding support.
 
 The WebCodecs path checks the host's H.264 profile and stream dimensions before
 allocating a decoder. A hardware decoding error permits one software retry only

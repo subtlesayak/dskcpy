@@ -1,19 +1,17 @@
 # Download and run dskcpy
 
-The [21 November 2026 preview](https://github.com/subtlesayak/dskcpy/releases/tag/v0.1.0-preview.20261121)
-contains Android, Mac and Windows packages built from the reviewed published
-implementation. It is a prerelease. Mac and Windows desktop apps are unsigned;
-Mac is not notarized. Hardware and clean-machine qualification remain open.
-The installable web receiver and newer LAN pairing and setup fixes are available
-in the source tree. The preview downloads contain the earlier receiver.
-See [browser receiver setup](browser-receiver.md#install-dskcpy-on-the-receiving-device)
+The [2 December 2026 preview](https://github.com/subtlesayak/dskcpy/releases/tag/v0.1.0-preview.20261202)
+contains Android, Mac and Windows packages. The desktop apps lack production
+signatures, and the Mac apps are not notarized. It includes the installable
+browser receiver and offline saved-computer list. See
+[browser receiver setup](browser-receiver.md#install-dskcpy-on-the-receiving-device)
 and [project status](project-status.md).
 
 ## Choose a package
 
 | Device | File |
 | --- | --- |
-| Android 5.0+ | `dskcpy-android-50003.apk` |
+| Android 5.0+ | `dskcpy-android-50004.apk` |
 | Mac with Apple silicon, macOS 13+ | `dskcpy-macos-arm64.zip` |
 | Mac with Intel processor, macOS 13+ | `dskcpy-macos-x64.zip` |
 | Windows x64, Windows 10+ | `dskcpy-windows-x64.zip` |
@@ -94,7 +92,7 @@ system directories available. See [Windows setup](windows-host.md).
 The companion APK is for native desktop receiving. It is different from using
 a phone browser, and different from upstream Android-to-computer mirroring.
 
-1. Download `dskcpy-android-50003.apk` from this release and install it using
+1. Download `dskcpy-android-50004.apk` from this release and install it using
    Android's normal package installer. It uses the existing development signer.
 2. If Android rejects an update because its signer differs, keep the installed
    app and its data. Do not uninstall it or force a downgrade to bypass that
@@ -103,8 +101,8 @@ a phone browser, and different from upstream Android-to-computer mirroring.
    [private-network native receiving](internet-mode.md). Authorize only the
    intended debugging host and keep its debugging endpoint private.
 
-Version code 50003 is higher than the verified archived 50001/50002 candidates;
-its signer matches those verified development builds. Other locally signed
+The 50004 preview passed the upgrade compatibility check against 50003
+and uses the same development signer. Other locally signed
 copies may use another key. An offline signature/version comparison is not an
 installation or retained-data test on your phone.
 

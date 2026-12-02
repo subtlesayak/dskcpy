@@ -21,15 +21,22 @@ PLAYWRIGHT_BROWSERS_PATH=desktop/.browsers node desktop/test/browser-media-ui.mj
 PLAYWRIGHT_BROWSERS_PATH=desktop/.browsers node desktop/test/browser-media-ui.mjs webkit webcodecs
 ```
 
-On Linux, the Firefox checks exercise pairing and run the native WebRTC and
-WebCodecs media paths independently:
+On Linux, Firefox checks paired access and automatic browser media selection.
+The generated-media test needs an available audio output. Hosted Linux tests
+create a silent PulseAudio sink for this purpose. With Firefox installed via
+Playwright, run the following on a Linux machine with an audio output:
 
 ```sh
-PLAYWRIGHT_BROWSERS_PATH=desktop/.browsers node desktop/node_modules/playwright/cli.js install --with-deps firefox
 PLAYWRIGHT_BROWSERS_PATH=desktop/.browsers node desktop/test/paired-computers-ui.mjs firefox
-PLAYWRIGHT_BROWSERS_PATH=desktop/.browsers node desktop/test/browser-media-ui.mjs firefox webrtc
-PLAYWRIGHT_BROWSERS_PATH=desktop/.browsers node desktop/test/browser-media-ui.mjs firefox webcodecs
+PLAYWRIGHT_BROWSERS_PATH=desktop/.browsers node desktop/test/browser-media-ui.mjs firefox auto
 ```
+
+In the [2 December Linux run](https://github.com/subtlesayak/dskcpy/actions/runs/46838149594),
+Firefox 159 advertised no WebRTC H.264. The receiver used WebCodecs on its
+first connection and decoded generated H.264 and Opus. The same test passed
+mute, resume, input, reload and Stop. The silent output let AudioContext start
+on the runner. This is generated-media evidence for that Firefox environment.
+The explicit `firefox webrtc` diagnostic still requires native RTC H.264.
 
 Each run checks actual decoded color pixels, explicit audio enable/mute/resume,
 touch down/up, a balanced shortcut, exact UTF-8 text, held-key cleanup during

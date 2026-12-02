@@ -6,12 +6,12 @@ import { createTypingView } from './typing-view.mjs';
 import { createRelativeTrackpad } from './trackpad.mjs';
 import { receiverIsAway } from './lifecycle.mjs';
 import { BROWSER_RESUME_MS, MEDIA_FALLBACK_PROTOCOL, focusGeometry, createTouchScroll, avcCodec, avcParameters, touchPacket, scrollPacket, secondaryClickPacket, takeDecodedTimestamps, fitDisplay, createMediaAcknowledger, needsControlsRow, parseJoinFragment } from './protocol.mjs';
-import { createRtcReceiver } from './rtc.mjs';
+import { createRtcReceiver, preferredBrowserMediaMode } from './rtc.mjs';
 import { createVideoReceiver } from './video.mjs';
 import { createVideoFeedback } from './video-feedback.mjs';
 import { createWindowChooser } from './window-chooser.mjs';
 import { createVideoPreference } from './video-preference.mjs';
-import { createBrowserKeyboard, keyboardUsage, keyPacket } from './keyboard.mjs';
+import { createBrowserKeyboard, keyboardUsage, keyboardModifiers, keyPacket } from './keyboard.mjs';
 import { createPresentationUI } from './presentation.mjs';
 
 const $ = (id) => document.getElementById(id);
@@ -95,7 +95,7 @@ if (autoToggle) autoToggle.addEventListener('change', () => { autoKeyboard = foc
 if (typeof navigator !== 'undefined') navigator.virtualKeyboard?.addEventListener?.('geometrychange', () => {
   if (autoFeedback && navigator.virtualKeyboard.boundingRect.height > 0) autoFeedback.hidden = true;
 });
-const preferredMode = 'RTCPeerConnection' in window ? 'webrtc' : 'webcodecs';
+const preferredMode = preferredBrowserMediaMode(window);
 const context = canvas.getContext('2d', { alpha: false, desynchronized: true });
 let ws, video, audio, audioContext, videoConfig, configBytes, audioConfig;
 let authenticated = false, header = false, closing = false, paused = false, muted = true, touchEnabled = true;
@@ -178,6 +178,7 @@ try {
   const saved = Number(window.localStorage?.getItem(scrollSpeedKey));
   if (scrollSpeedControl && validScrollSpeed(saved)) touchScrollGain = saved;
 } catch { /* Storage may be unavailable; finger scrolling still works. */ }
+const wheelScroll = createTouchScroll();
 const directFingerScroll = createTouchScroll({ gain: () => touchScrollGain });
 function paintScrollSpeed() {
   if (!scrollSpeedControl) return;
@@ -195,14 +196,18 @@ scrollSpeedControl?.addEventListener('input', () => {
   paintScrollSpeed();
 });
 const trackpadPresent = ['trackpad-mode', 'trackpad-cursor', 'trackpad-help'].every(id => $(id));
-let trackMoveTimer, pendingTrackMove;
+let pointerMoveTimer, pendingPointerMove;
 function canSendPointer() {
   return !presentationRole && !mediaSwitching && !viewNavigationActive() && authenticated && header && !paused && !document.hidden && !away() && touchEnabled && !viewOnly && ws?.readyState === WebSocket.OPEN;
 }
-function flushTrackMove() {
-  clearTimeout(trackMoveTimer); trackMoveTimer = null;
-  const p = pendingTrackMove; pendingTrackMove = null;
+function flushPointerMove() {
+  clearTimeout(pointerMoveTimer); pointerMoveTimer = null;
+  const p = pendingPointerMove; pendingPointerMove = null;
   if (p && canSendPointer()) send(p);
+}
+function queuePointerMove(packet) {
+  pendingPointerMove = packet;
+  pointerMoveTimer ||= setTimeout(flushPointerMove, 16);
 }
 function trackpadPacket(p) {
   if (p.type !== 'cancel' && !canSendPointer()) return false;
@@ -210,12 +215,11 @@ function trackpadPacket(p) {
     ? scrollPacket(p.x, p.y, p.width, p.height, p.dx || 0, p.dy || 0)
     : touchPacket(({ down: 0, up: 1, move: 2, cancel: 3 })[p.type], 0, p.x, p.y, p.width, p.height);
   if (p.type === 'hover' || p.type === 'move') {
-    pendingTrackMove = packet;
-    trackMoveTimer ||= setTimeout(flushTrackMove, 16);
+    queuePointerMove(packet);
     return true;
   }
-  if (p.type === 'cancel') { clearTimeout(trackMoveTimer); trackMoveTimer = null; pendingTrackMove = null; }
-  else flushTrackMove();
+  if (p.type === 'cancel') { clearTimeout(pointerMoveTimer); pointerMoveTimer = null; pendingPointerMove = null; }
+  else flushPointerMove();
   const accepted = send(packet);
   if (accepted && p.type === 'up') rememberTypingPoint(p);
   return accepted;
@@ -232,8 +236,8 @@ function paintTrackpad() {
   $('secondary-click').disabled = !canSendPointer();
   $('trackpad-help').hidden = !trackpadMode || keyboardOpen || !!openControlTray;
   document.body.classList.toggle('trackpad-help-only', trackpadMode && !keyboardOpen && !openControlTray);
-  canvas.tabIndex = trackpadMode ? 0 : -1;
-  canvas.setAttribute('aria-label', trackpadMode ? 'Remote trackpad. Arrow keys move the pointer. Enter or Space clicks. Page Up and Page Down scroll.' : 'Streamed desktop. Touch to control when input is enabled.');
+  canvas.tabIndex = trackpadMode || canSendKeys() ? 0 : -1;
+  canvas.setAttribute('aria-label', trackpadMode ? 'Remote trackpad. Arrow keys move the pointer. Enter or Space clicks. Page Up and Page Down scroll.' : 'Streamed desktop. Focus the picture to type or use the mouse when control is enabled.');
   if (trackpadMode) canvas.setAttribute('aria-describedby', 'trackpad-help'); else canvas.removeAttribute('aria-describedby');
   const label = trackpadMode ? trackpad.dragging ? 'Release drag' : 'Start drag' : selectDrag ? 'Select and drag' : 'Scroll gestures';
   setRailLabel('drag-mode', label); $('drag-mode').setAttribute('aria-pressed', String(trackpadMode ? trackpad.dragging : selectDrag));
@@ -329,6 +333,27 @@ const keyboardInput = createBrowserKeyboard({ field: $('keyboard-input'), send,
 function canSendKeys() {
   return !presentationRole && !mediaSwitching && !viewNavigationActive() && !keyboardBlocked && keyboardSupported && authenticated && header && !paused && !document.hidden && touchEnabled && !viewOnly && ws?.readyState === WebSocket.OPEN;
 }
+const surfaceKeys = new Map();
+function releaseSurfaceKeys() {
+  if (surfaceKeys.size) send(keyPacket(2));
+  surfaceKeys.clear();
+}
+canvas.addEventListener('blur', releaseSurfaceKeys);
+canvas.addEventListener('keydown', event => {
+  if (trackpadMode || keyboardOpen || !canSendKeys() || event.isComposing
+      || ['Tab', 'Escape', 'Process'].includes(event.key) || event.getModifierState?.('AltGraph')) return;
+  const usage = keyboardUsage(event.code);
+  if (!usage) return;
+  event.preventDefault();
+  if (send(keyPacket(0, usage, keyboardModifiers(event)))) surfaceKeys.set(event.code, usage);
+});
+canvas.addEventListener('keyup', event => {
+  const usage = surfaceKeys.get(event.code);
+  if (!usage) return;
+  event.preventDefault();
+  surfaceKeys.delete(event.code);
+  send(keyPacket(1, usage, keyboardModifiers(event)));
+});
 const clipboardTools = $('clipboard-tools') ? createBrowserClipboard({ section: $('clipboard-tools'), field: $('clipboard-text'), toggle: $('clipboard-enable'), status: $('clipboard-status'),
   buttons: { read: $('clipboard-read-host'), copyLocal: $('clipboard-copy-local'), readLocal: $('clipboard-read-local'), copyHost: $('clipboard-copy-host'), pasteHost: $('clipboard-paste-host') },
   canUse: canSendKeys, send, control: value => { if (!authenticated || ws?.readyState !== WebSocket.OPEN) return false; ws.send(value); return true; }, localClipboard: navigator.clipboard,
@@ -463,10 +488,12 @@ function audioUnavailable() {
   $('error').textContent = 'Opus audio is unavailable in this browser. Video can continue.';
 }
 function releaseTouches(includeKeyboard = true) {
+  releaseSurfaceKeys();
+  wheelScroll.reset();
   directFingerScroll.reset();
   desktopView.cancel();
   trackpad.release();
-  clearTimeout(trackMoveTimer); trackMoveTimer = null; pendingTrackMove = null;
+  clearTimeout(pointerMoveTimer); pointerMoveTimer = null; pendingPointerMove = null;
   if (includeKeyboard) clipboardTools?.reset();
   if (includeKeyboard) keyboardInput.release();
   cancelSentTouches();
@@ -580,10 +607,10 @@ async function resumeSession() {
   } finally { probing = false; }
 }
 
-const supported = window.isSecureContext && (preferredMode === 'webrtc'
-  || ('VideoDecoder' in window && 'EncodedVideoChunk' in window));
+const supported = window.isSecureContext && preferredMode !== null;
 $('capability').textContent = supported ? 'Browser video is available. Connect using the computer’s private link.'
-  : 'Use a current browser and the trusted HTTPS link from the computer.';
+  : window.isSecureContext ? 'This browser does not offer an H.264 video decoder.'
+    : 'Use a current browser and the trusted HTTPS link from the computer.';
 if (!supported) $('join').disabled = true;
 
 $('join-form').addEventListener('submit', (event) => {
@@ -1053,7 +1080,9 @@ canvas.addEventListener('pointerdown', (event) => {
     event.preventDefault(); canvas.setPointerCapture(event.pointerId); trackpad.down(event); return;
   }
   if (!canSendPointer() || pointers.size >= 10 || event.button !== 0) return;
+  flushPointerMove();
   event.preventDefault();
+  if (event.pointerType === 'mouse' && !keyboardOpen && canSendKeys()) canvas.focus({ preventScroll: true });
   const used = new Set([...pointers.values()].map((p) => p.id));
   let id = 0; while (used.has(id)) id++;
   const p = { ...point(event), id, clientX: event.clientX, clientY: event.clientY, touch: event.pointerType === 'touch', sent: false };
@@ -1073,7 +1102,15 @@ canvas.addEventListener('pointerdown', (event) => {
 });
 canvas.addEventListener('pointermove', (event) => {
   if (trackpadMode) { if (canSendPointer()) { event.preventDefault(); trackpad.pointerMove(event); } return; }
-  const previous = pointers.get(event.pointerId); if (!previous) return;
+  const previous = pointers.get(event.pointerId);
+  if (!previous) {
+    if (event.pointerType === 'mouse' && event.buttons === 0 && !pointers.size && canSendPointer()) {
+      const { x, y } = point(event);
+      // The existing trackpad framing uses zero scroll deltas for movement alone.
+      queuePointerMove(scrollPacket(x, y, canvas.width, canvas.height, 0, 0));
+    }
+    return;
+  }
   event.preventDefault();
   const p = { ...previous, ...point(event), clientX: event.clientX, clientY: event.clientY }; pointers.set(event.pointerId, p);
   if (!p.touch) { if (p.sent) sendContact(p, 2); return; }
@@ -1121,15 +1158,15 @@ function touchCenter() {
   return center;
 }
 canvas.addEventListener('wheel', (event) => {
-  if (trackpadMode) {
-    if (!canSendPointer()) return;
-    event.preventDefault(); const scale = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? canvas.clientHeight : 1;
-    trackpad.scroll(event.deltaX * scale, event.deltaY * scale); return;
-  }
   if (!canSendPointer()) return;
   event.preventDefault();
-  const p = point(event), scale = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? canvas.clientHeight : 1;
-  send(scrollPacket(p.x, p.y, canvas.width, canvas.height, event.deltaX * scale, event.deltaY * scale));
+  const scale = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? canvas.clientHeight : 1;
+  const delta = wheelScroll.move(event.deltaX * scale, event.deltaY * scale);
+  if (!delta) return;
+  if (trackpadMode) { trackpad.scroll(delta.dx, delta.dy); return; }
+  flushPointerMove();
+  const { x, y } = point(event);
+  send(scrollPacket(x, y, canvas.width, canvas.height, delta.dx, delta.dy));
 }, { passive: false });
 canvas.addEventListener('contextmenu', (event) => { if (touchEnabled && !paused) event.preventDefault(); });
 $('drag-mode').addEventListener('click', () => {
