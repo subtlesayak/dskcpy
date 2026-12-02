@@ -4,10 +4,16 @@ package com.genymobile.scrcpy.reverse;
 final class PendingUsbLaunch {
     private String scid;
 
-    void offer(String candidate) {
+    boolean offer(String candidate) {
         if (candidate != null && candidate.matches("[0-9a-fA-F]{8}")) {
             scid = candidate;
+            return true;
         }
+        return false;
+    }
+
+    boolean hasPending() {
+        return scid != null;
     }
 
     String takeIfReady(boolean visible, boolean serviceBound) {
