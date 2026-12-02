@@ -3,7 +3,7 @@ import { cp, mkdir, rm, readFile, writeFile, chmod } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
-import { repository, readIdentity, inventory } from '../tools/build-identity.mjs';
+import { repository, readIdentity, inventory, removeFinderMetadata } from '../tools/build-identity.mjs';
 import { stageRuntimeNotices, verifyRuntimeNotices } from '../desktop/runtime-notices.mjs';
 
 const execute = promisify(execFile);
@@ -101,6 +101,7 @@ export async function packageHost(native, adb, output) {
     + 'No developer signing, notarization or publication has been performed. Follow your normal local macOS trust policy.\n'
     + 'A deployment-target/link scan is not clean macOS 13 or physical media qualification. See build-manifest.json.\n');
   const build = await readIdentity();
+  await removeFinderMetadata(tree);
   const files = await inventory(tree);
   const manifest = { schemaVersion: 1, product: 'dskcpy-macos-host', build, source: { commit: commit.trim(), modified: Boolean(changes.trim()) },
     minimumOS: '13.0', architecture, dependencies, runtimeNotices,

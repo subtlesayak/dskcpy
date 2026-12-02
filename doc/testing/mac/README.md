@@ -1,5 +1,25 @@
 # Mac host hardware testing
 
+## 2 December laptop input
+
+The host ran on Apple silicon over the private network. The installed
+development app used base commit `d3ba64c36cabf9f7e4ac58997f61884fd54754fc` with
+locally updated receiver files. The recorded files match the installed app
+bundle that passed macOS code-signature verification:
+
+| Receiver file | SHA-256 |
+| --- | --- |
+| `gui/receiver/receiver.mjs` | `021af8223d411c00abae274f86750b1a6a6cf0067e07c5e450b03ba1a4a360e2` |
+| `gui/receiver/keyboard.mjs` | `1e918d5c8bbc647b309895dc9c2c2604689e71805d744e8c05d3891b645417b6` |
+
+After the approved app switch and reconnection, the user confirmed that
+typing directly on the laptop keyboard and two-finger trackpad scrolling
+both worked. The public December packages need their own physical
+installation, playback and recovery tests. The receiver's browser version
+was not recorded for this check.
+
+## Earlier device testing
+
 For the November browser candidate and merged upgrades, see
 [Current project status and verification](../../project-status.md). This page
 retains the earlier Android-app receiver and privately transferred snapshot history.

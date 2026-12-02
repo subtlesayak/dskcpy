@@ -1,6 +1,6 @@
 # Platform support and physical testing
 
-Updated 25 November 2026. Start with the [Mac host guide](macos-host.md),
+Updated 2 December 2026. Start with the [Mac host guide](macos-host.md),
 [Windows host guide](windows-host.md) or [browser receiver guide](browser-receiver.md).
 USB and LAN need no dskcpy account. Network browser sessions use trusted HTTPS
 and a private route to the host.
@@ -9,9 +9,10 @@ and a private route to the host.
 
 | Build | Evidence |
 | --- | --- |
-| [21 November preview](downloads.md), source `ed8d33ef`, Android `50003` | Eight hosted jobs passed. The Mac and Windows apps are unsigned. Mac is unnotarized. |
-| Merged source `23aed2ea`, followed by documentation-only `9ccd8277` | [Hosted checks](https://github.com/subtlesayak/dskcpy/actions/runs/45610162388) record Windows native and packaging, Android builds, and Intel Mac native, sanitizer and package results. A separately built Apple silicon package passed local integrity and hidden Electron checks. |
-| Local Apple silicon candidate `2458525e` | Includes the controller, pairing, launcher, recovery test and Mac permission changes under review. Both UI builds, 568 Node tests and Chromium/WebKit pairing and controller fixtures passed. Operation on hardware is pending. |
+| [2 December preview](https://github.com/subtlesayak/dskcpy/releases/tag/v0.1.0-preview.20261202), tag source `31f751ac`, Android `50004` | Eight hosted jobs passed on the release tree. Apple silicon, Intel Mac, Windows x64 and the Android APK have published checksums and build receipts. The desktop apps lack production signing, and the Mac apps are unnotarized. |
+| [2 December local Mac input test](testing/mac/README.md#2-december-laptop-input), base `d3ba64c3` with two receiver files updated | On a physical laptop, direct typing and two-finger scrolling worked after reconnecting to the test Mac. |
+| [Development installer checks](https://github.com/subtlesayak/dskcpy/actions/runs/46837580535/attempts/2), CI source `bc9aa72e`, merged in [PR #73](https://github.com/subtlesayak/dskcpy/pull/73) | Native CI compiled the unsigned Windows x64 installer and verified the Intel and Apple-silicon disk images. Physical installation, upgrade, rollback and permission retention remain open. |
+| [21 November preview](https://github.com/subtlesayak/dskcpy/releases/tag/v0.1.0-preview.20261121), source `ed8d33ef`, Android `50003` | Eight hosted jobs passed. Published as a development preview. |
 
 Check the [project status](project-status.md) for exact source and verification
 details. Each physical result below applies to its recorded build and device.
@@ -20,9 +21,9 @@ details. Each physical result below applies to its recorded build and device.
 
 | Host | Recorded evidence | Remaining checks |
 | --- | --- | --- |
-| Apple silicon Mac | Earlier local builds exercised actual screen and control grants, video, audio and input. The current local package passed hidden Electron IPC with a fake host. | Normal launch and relaunch, permission recovery, clean-machine installation, and final-candidate media and input. |
-| Intel Mac | The hosted package and smoke test passed on `23aed2ea`. | Physical screen capture, audio, input and minimum-OS installation. |
-| Windows x64 | Hosted native and package checks passed on `23aed2ea`. Earlier hardware checks exercised Android USB and private VPN, and localhost browser capture with NVENC. | Physical browser and Android routes, encoder changes and install or upgrade on the exact candidate. |
+| Apple silicon Mac | The December preview passed native, package and hidden Electron checks. A separate installed Mac variant passed laptop input. | Clean-machine install, permission retention on upgrade, and video, audio and input on the published archive. |
+| Intel Mac | The December Intel runner passed native, sanitizer and package checks. | Physical screen capture, audio, input and minimum-OS installation. |
+| Windows x64 | The December Windows runner passed native and portable package checks. Earlier hardware checks exercised Android USB and private VPN, and localhost browser capture with NVENC. | Physical browser and Android routes, encoder changes and install or upgrade on the exact candidate. |
 | Linux | The inherited scrcpy mode can view and control an Android device. A Linux browser can receive from a supported host. | Linux desktop hosting is on the [roadmap](roadmap.md). |
 
 ## Receiver routes
@@ -30,10 +31,11 @@ details. Each physical result below applies to its recorded build and device.
 | Receiver and route | Recorded evidence | Remaining checks |
 | --- | --- | --- |
 | Android browser over USB | An earlier Mac build (`4ec8e7fc` with receiver `1d303ab5`) passed touch, typing, five minutes of audible playback, mute, and Home/return. | Repeat on the exact candidate with Chrome or Edge, a data cable and authorized debugging. |
-| Android companion over USB or wireless ADB | Historical physical tests exercised streaming on Mac and Windows. A disposable Android 16 emulator accepted a same-key update from 50001 to 50002, retained a seeded preference and completed three cold display-socket handshakes. | Reproduce the physical startup stall and test each route separately. A future upgrade from the 50003 preview requires a higher version code and compatible signing. See [upgrade checks](artifact-upgrades.md). |
+| Android companion over USB or wireless ADB | Historical physical tests exercised streaming on Mac and Windows. A disposable Android 16 emulator accepted a same-key update from 50001 to 50002, retained a seeded preference and completed three cold display-socket handshakes. | Reproduce the physical startup stall and test each route separately. The 50004 APK matches the 50003 signing certificate and passed the offline upgrade check. Physical data retention from 50003 to 50004 remains open. See [upgrade checks](artifact-upgrades.md). |
 | Browser over local Wi-Fi or Ethernet | Trusted-HTTPS LAN pairing and network setup without ADB are in current source. | Test direct LAN media, input and network recovery. A private VPN connection over Wi-Fi is a separate route. |
 | Android Edge over a private VPN | Earlier Mac tests exercised video and touch across networks on mobile data. A later approved paired join on phone Wi-Fi resumed after Home/return. | Repeat each transport with audio, input, route loss and same-session recovery on the exact candidate. |
-| Desktop browser and installable web receiver | Chromium and WebKit fixtures passed verified address changes, fresh host approval and same-session recovery. Current source opens the saved computer list offline. Live streams require a reachable host. | Verify physical installation, browser media and OS keyboard behavior across devices. |
+| Desktop browser and installable web receiver | December Chromium and WebKit fixtures cover media, pairing, fresh host approval and same-session recovery. The December preview opens the saved-computer list offline. Live streams require a reachable host. | Verify physical installation, browser media and OS keyboard behavior across devices. |
+| Firefox on Linux | The [2 December generated-media run](https://github.com/subtlesayak/dskcpy/actions/runs/46838149594) passed H.264, Opus, input, reload and Stop using the H.264 selection change under review. Firefox 159 chose WebCodecs on its first connection. | Test a physical Firefox receiver, audible playback and private network recovery on the final candidate. |
 | Safari on iPhone and iPad | WebKit engine fixtures passed. | Verify Safari, audio gestures, typing, Home/return and installation on both devices. The USB browser tunnel is Android-only. |
 | External display with phone controller | Generated browser scenarios passed separate presentation, controller rotation and held-input release. | Verify real playback, background recovery and display privacy. Test a separate presentation browser and hardware casting independently. |
 | Gaming | Generated checks exercise relative mouse and held-input cleanup. | Measure physical input-to-display median and p95 on the same workload, starting locally and over USB or wired LAN. |

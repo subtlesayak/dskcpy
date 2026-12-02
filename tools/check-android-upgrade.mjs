@@ -32,6 +32,18 @@ export function compareUpgrade(candidate, installed) {
   return { compatible: true, action: candidate.versionCode === installed.versionCode ? 'same-version replacement' : 'upgrade' };
 }
 
+export function compareReleaseUpgrade(candidate, previous) {
+  const comparison = compareUpgrade(candidate, previous);
+  requireNewReleaseVersion(candidate.versionCode, previous.versionCode);
+  return comparison;
+}
+
+export function requireNewReleaseVersion(candidateCode, previousCode) {
+  if (candidateCode <= previousCode) {
+    throw new Error('Published APK version code must increase. Bump the source version code and rebuild before distributing.');
+  }
+}
+
 export async function inspectApk(apk, sdkTools, run = execute) {
   const file = path.resolve(apk);
   if (!(await stat(file)).isFile()) throw new Error('APK is not a regular file');
@@ -65,38 +77,60 @@ export function parseArgs(args) {
   const values = {};
   for (let i = 0; i < args.length; ++i) {
     const key = args[i];
-    if (['--device', '--help', '--require-current'].includes(key)) {
+    if (['--device', '--help', '--require-current', '--source-only'].includes(key)) {
       if (values[key]) throw new Error('Duplicate option');
       values[key] = true;
-    } else if (['--apk', '--sdk-tools', '--installed-apk', '--output', '--adb'].includes(key)
+    } else if (['--apk', '--sdk-tools', '--installed-apk', '--previous-release-apk', '--output', '--adb'].includes(key)
         && args[i + 1] && !args[i + 1].startsWith('--') && !values[key]) values[key] = args[++i];
     else throw new Error('Invalid upgrade-check option');
   }
-  if (!values['--help'] && (!values['--apk'] || !values['--sdk-tools']
-      || (values['--device'] && values['--installed-apk']))) throw new Error('Provide --apk and --sdk-tools; choose either --device or --installed-apk');
+  if (values['--help']) return values;
+  if (!values['--sdk-tools']) throw new Error('Provide --sdk-tools');
+  if (values['--source-only']) {
+    if (!values['--previous-release-apk'] || ['--apk', '--device', '--installed-apk', '--require-current', '--adb'].some(key => values[key])) {
+      throw new Error('Source-only check needs --previous-release-apk and accepts no candidate APK or device options');
+    }
+  } else if (!values['--apk'] || (values['--device'] && values['--installed-apk'])) {
+    throw new Error('Provide --apk; choose either --device or --installed-apk');
+  }
   return values;
 }
 
 export async function main(args, log = console.log) {
   const options = parseArgs(args);
   if (options['--help']) {
-    log('node tools/check-android-upgrade.mjs --apk FILE --sdk-tools SDK/build-tools/VERSION [--device | --installed-apk FILE] [--require-current] [--output NEW_FILE] [--adb FILE]');
+    log('node tools/check-android-upgrade.mjs --apk FILE --sdk-tools SDK/build-tools/VERSION [--device | --installed-apk FILE] [--previous-release-apk FILE] [--require-current] [--output NEW_FILE] [--adb FILE]');
+    log('node tools/check-android-upgrade.mjs --source-only --previous-release-apk FILE --sdk-tools SDK/build-tools/VERSION [--output NEW_FILE]');
     log('Read-only: verifies APK signatures and version compatibility; never installs or uninstalls. --device privately pulls the installed base APK into a temporary directory and removes it.');
+    log('--previous-release-apk compares against the last published APK and requires a strictly higher version code.');
+    return;
+  }
+  const build = await readIdentity();
+  const previous = options['--previous-release-apk'] && await inspectApk(options['--previous-release-apk'], options['--sdk-tools']);
+  const writeReceipt = async result => {
+    const receipt = JSON.stringify(result, null, 2);
+    if (options['--output']) await writeFile(options['--output'], receipt + '\n', { flag: 'wx' });
+    log(receipt);
+  };
+  if (options['--source-only']) {
+    requireNewReleaseVersion(build.androidVersionCode, previous.versionCode);
+    await writeReceipt({ schemaVersion: 1, build, previous, versionCodeAdvanced: true,
+      candidateApkVerified: false, candidateSignerVerified: false });
     return;
   }
   const candidate = await inspectApk(options['--apk'], options['--sdk-tools']);
-  const build = await readIdentity();
   if (options['--require-current'] && (candidate.versionCode !== build.androidVersionCode || candidate.versionName !== build.version)) {
     throw new Error('APK does not match the current source build identity');
   }
+  const releaseBaseline = previous && { previous, comparison: compareReleaseUpgrade(candidate, previous) };
   let installed;
   if (options['--device']) installed = await inspectInstalled(options['--adb'] || 'adb', options['--sdk-tools'], { serial: process.env.ANDROID_SERIAL });
   if (options['--installed-apk']) installed = await inspectApk(options['--installed-apk'], options['--sdk-tools']);
   const result = { schemaVersion: 1, build, candidate, comparison: installed ? compareUpgrade(candidate, installed) : null,
     installed: installed ? { versionCode: installed.versionCode, signerSha256: installed.signerSha256 } : null,
+    ...(releaseBaseline ? { releaseBaseline } : {}),
     limitations: 'Exact signer match only; key rotation needs separate lineage review. Compatibility is not an install/data-preservation test.' };
-  if (options['--output']) await writeFile(options['--output'], JSON.stringify(result, null, 2) + '\n', { flag: 'wx' });
-  log(JSON.stringify(result, null, 2));
+  await writeReceipt(result);
 }
 
 if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url) {
