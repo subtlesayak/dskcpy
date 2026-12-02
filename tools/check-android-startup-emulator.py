@@ -249,14 +249,14 @@ def tap_control(label):
                 raise RuntimeError(f"Android control unavailable: {label}") from error
         else:
             adb("shell", "input", "tap", *position)
-            return
+            return position
         finally:
             adb("shell", "rm", "-f", dump)
         time.sleep(0.25)
 
 
 def check_mute(video, control, trace, audio_packets, generation):
-    tap_control("Mute phone audio")
+    audio_position = tap_control("Mute phone audio")
     print(json.dumps({"audioStage": "tapped mute"}), flush=True)
     expect_system_actions(control, 11)
     print(json.dumps({"audioStage": "mute action acknowledged"}), flush=True)
@@ -264,7 +264,9 @@ def check_mute(video, control, trace, audio_packets, generation):
     send_audio(video, control, audio_packets, 2_000_000)
     if trace.audio() != audio_before:
         raise RuntimeError("Android audio output restarted while muted")
-    tap_control("Enable phone audio")
+    # Use the same discovered toolbar control. The system's hierarchy snapshot
+    # can lag its content description after the mute toast changes the window.
+    adb("shell", "input", "tap", *audio_position)
     print(json.dumps({"audioStage": "tapped unmute"}), flush=True)
     expect_system_actions(control, 10)
     return check_audio(video, control, trace, audio_packets, generation, 3_000_000)
