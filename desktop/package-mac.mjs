@@ -5,6 +5,7 @@ import { promisify } from 'node:util';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { macHostArchitecture } from '../release/package_macos_host.mjs';
+import { removeFinderMetadata } from '../tools/build-identity.mjs';
 import { verifyRuntimePayload } from './payload-integrity.mjs';
 
 export function macDesktopTarget(architecture, manifest) {
@@ -31,8 +32,10 @@ export async function packageMac() {
     child.once('error', reject);
     child.once('exit', code => code === 0 ? resolve() : reject(Error('Unsigned Mac packaging failed')));
   });
+  const bundle = path.join(directory, 'out', target.output, 'dskcpy Host.app');
+  await removeFinderMetadata(bundle);
   const { stdout } = await promisify(execFile)('/usr/bin/plutil', ['-convert', 'json', '-o', '-',
-    path.join(directory, 'out', target.output, 'dskcpy Host.app/Contents/Info.plist')], { timeout: 10000, maxBuffer: 1024 * 1024 });
+    path.join(bundle, 'Contents/Info.plist')], { timeout: 10000, maxBuffer: 1024 * 1024 });
   require('./bundle-version.cjs').verifyMacBundleVersions(JSON.parse(stdout), require('./electron-builder.cjs').mac);
 }
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url))
