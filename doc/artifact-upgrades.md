@@ -32,7 +32,9 @@ installed, uninstalled or modified. For offline comparison, use
 `--installed-apk OLD_APK` instead of `--device`.
 
 Before distributing a new Android preview, use the APK from the latest published
-dskcpy release as the baseline:
+dskcpy release as the baseline. In a manual **Verify reverse display** run,
+enter that tag in `previous_android_release` to check the source version before
+compiling. After local signing, check the signed candidate APK as well:
 
 ```sh
 node tools/check-android-upgrade.mjs \

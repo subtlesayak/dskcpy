@@ -4,7 +4,7 @@ import { mkdtemp, writeFile, symlink, rm, readFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { inventory, parseIdentity, readIdentity } from './build-identity.mjs';
-import { compareReleaseUpgrade, compareUpgrade, inspectApk, inspectInstalled, parseApkIdentity, parseArgs } from './check-android-upgrade.mjs';
+import { compareReleaseUpgrade, compareUpgrade, inspectApk, inspectInstalled, parseApkIdentity, parseArgs, requireNewReleaseVersion } from './check-android-upgrade.mjs';
 
 const digest = 'ab'.repeat(32);
 const badging = (code = 50002) => `package: name='com.genymobile.scrcpy' versionCode='${code}' versionName='0.1.0-dev' platformBuildVersionName='16'\n`;
@@ -42,6 +42,16 @@ test('distribution must advance the published version while preserving the signe
   const args = ['--apk', 'candidate.apk', '--sdk-tools', 'sdk', '--previous-release-apk', 'release.apk'];
   assert.equal(parseArgs([...args, '--installed-apk', 'installed.apk'])['--previous-release-apk'], 'release.apk');
   assert.throws(() => parseArgs([...args, '--previous-release-apk', 'other.apk']), /Invalid upgrade-check option/);
+});
+
+test('source-only release check requires a baseline and refuses artifact or device options', () => {
+  const args = ['--source-only', '--previous-release-apk', 'release.apk', '--sdk-tools', 'sdk'];
+  assert.equal(parseArgs(args)['--source-only'], true);
+  assert.throws(() => parseArgs(['--source-only', '--sdk-tools', 'sdk']), /needs --previous-release-apk/);
+  assert.throws(() => parseArgs([...args, '--device']), /no candidate APK or device/);
+  assert.throws(() => parseArgs([...args, '--apk', 'candidate.apk']), /no candidate APK or device/);
+  assert.doesNotThrow(() => requireNewReleaseVersion(50005, 50004));
+  assert.throws(() => requireNewReleaseVersion(50004, 50004), /version code must increase/);
 });
 
 test('APK inspection calls signature verification and hashes actual bytes', async (t) => {
