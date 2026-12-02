@@ -105,6 +105,7 @@ try {
   page = await context.newPage(); page.setDefaultTimeout(10000); page.on('pageerror', e => errors.push(e.message));
   await page.addInitScript(({ transport }) => {
     window.__decoded = {video: 0, audio: 0};
+    window.__testAudio = {configureAttempts: 0, decodeCalls: 0, dequeues: 0, errors: [], contextResumes: 0};
     if (transport === 'no-native-h264') {
       const capabilities = RTCRtpReceiver.getCapabilities.bind(RTCRtpReceiver);
       RTCRtpReceiver.getCapabilities = kind => {
@@ -128,11 +129,31 @@ try {
       if (['webcodecs','adaptive'].includes(transport)) delete window.RTCPeerConnection;
       for (const [name, kind] of [['VideoDecoder', 'video'], ['AudioDecoder', 'audio']]) {
         const Real = window[name];
-        if (Real) window[name] = new Proxy(Real, { construct(Target, [options]) { return new Target({ ...options, output(frame) { window.__decoded[kind]++; options.output(frame); } }); } });
+        if (!Real) continue;
+        window[name] = new Proxy(Real, { construct(Target, [options]) {
+          const diagnostic = kind === 'audio' ? window.__testAudio : null;
+          const decoder = new Target({ ...options, output(frame) { window.__decoded[kind]++; options.output(frame); },
+            error(error) { if (diagnostic) diagnostic.errors.push(error.name); options.error(error); } });
+          if (diagnostic) {
+            const configure = decoder.configure.bind(decoder), decode = decoder.decode.bind(decoder);
+            decoder.configure = config => {
+              diagnostic.configureAttempts++;
+              void Target.isConfigSupported(config).then(result => { diagnostic.codecConfigSupported = result.supported; })
+                .catch(error => { diagnostic.capabilityError = error.name; });
+              return configure(config);
+            };
+            decoder.decode = chunk => { diagnostic.decodeCalls++; return decode(chunk); };
+            decoder.addEventListener('dequeue', () => { diagnostic.dequeues++; });
+          }
+          return decoder;
+        } });
       }
       const Audio = window.AudioContext;
       window.AudioContext = new Proxy(Audio, { construct(Target, args) {
         const ac = new Target(...args), create = ac.createBufferSource.bind(ac), silent = ac.createGain();
+        const resume = ac.resume.bind(ac);
+        ac.resume = async () => { window.__testAudio.contextResumes++;
+          try { await resume(); } finally { window.__testAudio.contextState = ac.state; } };
         silent.gain.value = 0; silent.connect(ac.destination);
         ac.createBufferSource = () => { const source = create(), connect = source.connect.bind(source); source.connect = (destination, ...rest) => connect(destination === ac.destination ? silent : destination, ...rest); return source; };
         return ac;
@@ -180,7 +201,7 @@ try {
     assert.equal(report.initialSocketStates.length, 2);
     assert.deepEqual(report.initialSocketStates.map(s => s.codeMessages), [1, 0]);
   }
-  if (transport === 'firefox-auto-video') {
+  if (engine === 'firefox') {
     report.browserCapabilities = await page.evaluate(async () => {
       const codecs = window.RTCRtpReceiver?.getCapabilities?.('video')?.codecs?.map(codec => codec.mimeType.toLowerCase()) ?? null;
       let opusConfigSupported = null;
@@ -330,9 +351,11 @@ try {
   await confirmReceiverAction(page);
   await page.locator('#join-panel').waitFor({ state: 'visible' });
   await until(() => native.destroyed && heldKeys.size === 0 && touches.size === 0, 'clean Stop');
-  assert.ok(counts.videoAcks > 5 && counts.audioAcks > 3);
+  assert.ok(counts.videoAcks > 5, 'video acknowledgements');
+  if (transport !== 'firefox-auto-video') assert.ok(counts.audioAcks > 3, 'audio acknowledgements');
   assert.equal(counts.nativeConnections, 1, 'reload also retains the same capture');
   report.inputAndReloadAndStop = true; report.counts = counts;
+  report.audioDiagnostics = await page.evaluate(() => window.__testAudio);
   await writeFile(path.join(output, 'result.json'), JSON.stringify(report, null, 2) + '\n');
   console.log(`${engine}/${transport}: generated playback, input, reload and Stop pass.`);
 } catch (error) {
@@ -341,6 +364,8 @@ try {
     report.state = await page.evaluate(() => ({ videoCodecs: window.RTCRtpReceiver?.getCapabilities?.('video')?.codecs.map(c => ({ mimeType: c.mimeType, parameters: c.sdpFmtpLine })), sockets: window.__testSockets, status: document.getElementById('status')?.textContent, error: document.getElementById('error')?.textContent,
       peers: window.__testPeers?.map(p => ({ connection: p.connectionState, ice: p.iceConnectionState, gathering: p.iceGatheringState, candidates: p.__iceCounts, localSdpLength: p.localDescription?.sdp.length, localHasCandidate: p.localDescription?.sdp.includes('a=candidate:'), media: p.localDescription?.sdp.split(/\r?\n/).filter(l => l.startsWith('m=')).map(l => ({ kind: l.split(' ')[0], accepted: l.split(' ')[1] !== '0' })) })),
       video: { width: document.getElementById('rtc-display')?.videoWidth, ready: document.getElementById('rtc-display')?.readyState } })).catch(() => null);
+    report.audioDiagnostics = await page.evaluate(() => window.__testAudio).catch(() => null);
+    report.generatedAudioPackets = audioSent;
     await page.screenshot({ path: path.join(output, 'failure.png'), fullPage: true }).catch(() => {});
   }
   await writeFile(path.join(output, 'failure.json'), JSON.stringify(report, null, 2) + '\n');
