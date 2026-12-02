@@ -113,7 +113,7 @@ try { for (const variant of [{ width: 390, height: 844 }, { width: 844, height: 
     assert.equal(ring.visible, true); assert.equal(ring.style, 'solid');
     if (variant.width === 844) {
       await page.getByRole('button', { name: 'Full screen', exact: true }).click();
-      assert.equal(await page.evaluate(() => !!document.fullscreenElement), true);
+      await page.waitForFunction(() => document.fullscreenElement?.id === 'stream-panel', undefined, { timeout: 5000 });
     }
     await page.screenshot({ path: path.join(output, `trackpad-${variant.width}-${!!variant.rtl}-${variant.zoom || 1}.png`), fullPage: true });
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
@@ -123,6 +123,11 @@ try { for (const variant of [{ width: 390, height: 844 }, { width: 844, height: 
     const cursor = await page.locator('#trackpad-cursor').boundingBox();
     assert.ok(cursor && cursor.x + cursor.width / 2 >= videoBounds.x && cursor.x + cursor.width / 2 <= videoBounds.x + videoBounds.width);
     assert.ok(cursor.y + cursor.height / 2 >= videoBounds.y && cursor.y + cursor.height / 2 <= videoBounds.y + videoBounds.height);
+    if (variant.width === 844) {
+      // Chromium must leave fullscreen before Playwright can resize its window.
+      await page.getByRole('button', { name: 'Exit full screen', exact: true }).click();
+      await page.waitForFunction(() => !document.fullscreenElement, undefined, { timeout: 5000 });
+    }
     // A geometry change must cancel an intentional hold, not replay it in the
     // resized coordinate space. Other lifecycle cases run in receiver.test.
     await page.getByRole('button', { name: 'Start drag', exact: true }).click();
