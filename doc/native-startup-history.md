@@ -52,3 +52,30 @@ leaves it in place, and a newer valid ADB launch can replace it. This addresses
 two source-observed ways to lose a pending launch before opening the display
 socket. The pending launch is held in process memory and does not survive
 process death. The historical hardware stall still needs controlled retesting.
+
+## Compare the phone and host phases
+
+A companion built with phone-side diagnostics writes fixed `Reverse phone
+startup:` messages to Android's `scrcpy` log tag. It records whether the
+Activity retained the launch and waited for visibility or for its service,
+whether the service became foreground, and whether the listener, video socket
+and control socket became ready. `receiver-started` means the Android receiver
+was started. Readable frames and audio need separate checks.
+
+After an agreed test on one authorized device, collect only the fixed phase
+names from the most recent attempt. Select the device locally with
+`ANDROID_SERIAL` if more than one is connected.
+
+```sh
+adb logcat -b main -d -t 500 -v raw 'scrcpy:I' '*:S' |
+  awk '{ sub(/\r$/, "") } /^Reverse phone startup: (launch-retained|wait-visible|wait-service|launch-dispatched|foreground-ready|foreground-failed|listener-ready|video-accepted|control-accepted|receiver-started|transport-failed)$/ { print $4 }' |
+  tail -n 40
+```
+
+Use the last `launch-retained` boundary to compare the newest attempt with
+**Activity → Phone connection steps**. Multiple retained launches can be part
+of a retry. Missing phone phases can also mean an older companion or that
+Android's log buffer no longer contains the attempt. The trace includes no raw
+error text, socket names or device identifiers. Do not share the unfiltered
+Android log. See the [Android logcat reference](https://developer.android.com/tools/logcat)
+for device-specific command options.
