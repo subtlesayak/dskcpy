@@ -200,14 +200,28 @@ let pointerMoveTimer, pendingPointerMove;
 function canSendPointer() {
   return !presentationRole && !mediaSwitching && !viewNavigationActive() && authenticated && header && !paused && !document.hidden && !away() && touchEnabled && !viewOnly && ws?.readyState === WebSocket.OPEN;
 }
+function sendPendingPointerMove() {
+  const p = pendingPointerMove; pendingPointerMove = null;
+  return Boolean(p && canSendPointer() && send(p));
+}
 function flushPointerMove() {
   clearTimeout(pointerMoveTimer); pointerMoveTimer = null;
-  const p = pendingPointerMove; pendingPointerMove = null;
-  if (p && canSendPointer()) send(p);
+  sendPendingPointerMove();
 }
 function queuePointerMove(packet) {
   pendingPointerMove = packet;
   pointerMoveTimer ||= setTimeout(flushPointerMove, 16);
+}
+function advanceHover() {
+  pointerMoveTimer = sendPendingPointerMove() ? setTimeout(advanceHover, 16) : null;
+}
+function queueHover(packet) {
+  if (pointerMoveTimer) {
+    pendingPointerMove = packet;
+    return;
+  }
+  // Start moving immediately after idle, then retain only the newest position.
+  if (send(packet)) pointerMoveTimer = setTimeout(advanceHover, 16);
 }
 function trackpadPacket(p) {
   if (p.type !== 'cancel' && !canSendPointer()) return false;
@@ -1108,7 +1122,7 @@ canvas.addEventListener('pointermove', (event) => {
     if (event.pointerType === 'mouse' && event.buttons === 0 && !pointers.size && canSendPointer()) {
       const { x, y } = point(event);
       // The existing trackpad framing uses zero scroll deltas for movement alone.
-      queuePointerMove(scrollPacket(x, y, canvas.width, canvas.height, 0, 0));
+      queueHover(scrollPacket(x, y, canvas.width, canvas.height, 0, 0));
     }
     return;
   }
