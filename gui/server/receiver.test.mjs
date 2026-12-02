@@ -426,6 +426,39 @@ test('select-drag is explicit; adding a second finger cancels the pressed contac
   h.$('disconnect').emit('click');
 });
 
+test('direct mouse hover sends only the latest position, with no click or scroll', async t => {
+  const h = receiver(t);
+  const move = (x, y, pointerType = 'mouse', buttons = 0) =>
+    h.$('display').emit('pointermove', { pointerType, buttons, pointerId: 1, clientX: x, clientY: y });
+  move(40, 70); move(110, 160); move(220, 310, 'touch'); move(240, 330, 'mouse', 2);
+  assert.equal(inputs(h).length, 0);
+  await new Promise(resolve => setTimeout(resolve, 25));
+  const [hover] = inputs(h);
+  assert.equal(inputs(h).length, 1);
+  assert.equal(validBrowserInput(hover, 640, 480), true);
+  assert.equal(hover[0], 7);
+  assert.equal(hover.readUInt32BE(1), 88);
+  assert.equal(hover.readUInt32BE(5), 154);
+  assert.equal(hover.readInt32BE(13), 0);
+  assert.equal(hover.readInt32BE(17), 0);
+
+  move(50, 70);
+  pointer(h, 'pointerdown', 1, 80, 100, 'mouse');
+  pointer(h, 'pointermove', 1, 90, 110, 'mouse');
+  pointer(h, 'pointerup', 1, 90, 110, 'mouse');
+  assert.deepEqual(inputs(h).slice(1).map(data => data[0] === 7 ? 'hover' : data[1]), ['hover', 0, 2, 1]);
+  move(100, 120);
+  h.$('touch').emit('click');
+  move(120, 140);
+  await new Promise(resolve => setTimeout(resolve, 25));
+  assert.equal(inputs(h).length, 5);
+
+  const view = receiver(t, { viewOnly: true });
+  view.$('display').emit('pointermove', { pointerType: 'mouse', buttons: 0, pointerId: 1, clientX: 110, clientY: 160 });
+  await new Promise(resolve => setTimeout(resolve, 25));
+  assert.equal(inputs(view).length, 0);
+});
+
 test('touch off suppresses gestures and mouse drags retain ordinary contact behavior', (t) => {
   const h = receiver(t); h.$('touch').emit('click');
   pointer(h, 'pointerdown', 1, 100, 200); pointer(h, 'pointermove', 1, 100, 150); pointer(h, 'pointerup', 1, 100, 150);

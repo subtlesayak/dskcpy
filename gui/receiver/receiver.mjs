@@ -195,14 +195,18 @@ scrollSpeedControl?.addEventListener('input', () => {
   paintScrollSpeed();
 });
 const trackpadPresent = ['trackpad-mode', 'trackpad-cursor', 'trackpad-help'].every(id => $(id));
-let trackMoveTimer, pendingTrackMove;
+let pointerMoveTimer, pendingPointerMove;
 function canSendPointer() {
   return !presentationRole && !mediaSwitching && !viewNavigationActive() && authenticated && header && !paused && !document.hidden && !away() && touchEnabled && !viewOnly && ws?.readyState === WebSocket.OPEN;
 }
-function flushTrackMove() {
-  clearTimeout(trackMoveTimer); trackMoveTimer = null;
-  const p = pendingTrackMove; pendingTrackMove = null;
+function flushPointerMove() {
+  clearTimeout(pointerMoveTimer); pointerMoveTimer = null;
+  const p = pendingPointerMove; pendingPointerMove = null;
   if (p && canSendPointer()) send(p);
+}
+function queuePointerMove(packet) {
+  pendingPointerMove = packet;
+  pointerMoveTimer ||= setTimeout(flushPointerMove, 16);
 }
 function trackpadPacket(p) {
   if (p.type !== 'cancel' && !canSendPointer()) return false;
@@ -210,12 +214,11 @@ function trackpadPacket(p) {
     ? scrollPacket(p.x, p.y, p.width, p.height, p.dx || 0, p.dy || 0)
     : touchPacket(({ down: 0, up: 1, move: 2, cancel: 3 })[p.type], 0, p.x, p.y, p.width, p.height);
   if (p.type === 'hover' || p.type === 'move') {
-    pendingTrackMove = packet;
-    trackMoveTimer ||= setTimeout(flushTrackMove, 16);
+    queuePointerMove(packet);
     return true;
   }
-  if (p.type === 'cancel') { clearTimeout(trackMoveTimer); trackMoveTimer = null; pendingTrackMove = null; }
-  else flushTrackMove();
+  if (p.type === 'cancel') { clearTimeout(pointerMoveTimer); pointerMoveTimer = null; pendingPointerMove = null; }
+  else flushPointerMove();
   const accepted = send(packet);
   if (accepted && p.type === 'up') rememberTypingPoint(p);
   return accepted;
@@ -466,7 +469,7 @@ function releaseTouches(includeKeyboard = true) {
   directFingerScroll.reset();
   desktopView.cancel();
   trackpad.release();
-  clearTimeout(trackMoveTimer); trackMoveTimer = null; pendingTrackMove = null;
+  clearTimeout(pointerMoveTimer); pointerMoveTimer = null; pendingPointerMove = null;
   if (includeKeyboard) clipboardTools?.reset();
   if (includeKeyboard) keyboardInput.release();
   cancelSentTouches();
@@ -1053,6 +1056,7 @@ canvas.addEventListener('pointerdown', (event) => {
     event.preventDefault(); canvas.setPointerCapture(event.pointerId); trackpad.down(event); return;
   }
   if (!canSendPointer() || pointers.size >= 10 || event.button !== 0) return;
+  flushPointerMove();
   event.preventDefault();
   const used = new Set([...pointers.values()].map((p) => p.id));
   let id = 0; while (used.has(id)) id++;
@@ -1073,7 +1077,15 @@ canvas.addEventListener('pointerdown', (event) => {
 });
 canvas.addEventListener('pointermove', (event) => {
   if (trackpadMode) { if (canSendPointer()) { event.preventDefault(); trackpad.pointerMove(event); } return; }
-  const previous = pointers.get(event.pointerId); if (!previous) return;
+  const previous = pointers.get(event.pointerId);
+  if (!previous) {
+    if (event.pointerType === 'mouse' && event.buttons === 0 && !pointers.size && canSendPointer()) {
+      const { x, y } = point(event);
+      // The existing trackpad framing uses zero scroll deltas for movement alone.
+      queuePointerMove(scrollPacket(x, y, canvas.width, canvas.height, 0, 0));
+    }
+    return;
+  }
   event.preventDefault();
   const p = { ...previous, ...point(event), clientX: event.clientX, clientY: event.clientY }; pointers.set(event.pointerId, p);
   if (!p.touch) { if (p.sent) sendContact(p, 2); return; }
@@ -1128,6 +1140,7 @@ canvas.addEventListener('wheel', (event) => {
   }
   if (!canSendPointer()) return;
   event.preventDefault();
+  flushPointerMove();
   const p = point(event), scale = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? canvas.clientHeight : 1;
   send(scrollPacket(p.x, p.y, canvas.width, canvas.height, event.deltaX * scale, event.deltaY * scale));
 }, { passive: false });
