@@ -1,4 +1,5 @@
 """Exercise a CI-owned Android emulator. Print fixed phases and counters only."""
+from collections import deque
 import json
 import os
 import re
@@ -6,6 +7,7 @@ import secrets
 import socket
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -22,10 +24,14 @@ REQUIRED = [
 ]
 
 
-def adb(*args, timeout=15):
+def adb_args(*args):
     binary = Path(os.environ["ANDROID_HOME"]) / "platform-tools/adb"
+    return [str(binary), "-s", "emulator-5554", *args]
+
+
+def adb(*args, timeout=15):
     result = subprocess.run(
-        [str(binary), "-s", "emulator-5554", *args],
+        adb_args(*args),
         text=True, capture_output=True, timeout=timeout,
     )
     if result.returncode:
@@ -33,8 +39,57 @@ def adb(*args, timeout=15):
     return result.stdout.strip()
 
 
-def phases():
-    return PHASES.findall(adb("logcat", "-b", "main", "-d", "-t", "500", "-v", "raw", "scrcpy:I", "*:S"))
+class PhaseStream:
+    READY_MARKER = "dskcpy-emulator-trace-ready"
+
+    def __init__(self):
+        self.messages = deque(maxlen=40)
+        self.lock = threading.Lock()
+        self.ready = threading.Event()
+        self.process = subprocess.Popen(
+            adb_args("logcat", "-b", "main", "-T", "1", "-v", "raw", "scrcpy:I", "*:S"),
+            text=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+        )
+        self.reader = threading.Thread(target=self.read, daemon=True)
+        self.reader.start()
+
+    def read(self):
+        for line in self.process.stdout:
+            message = line.rstrip("\r\n")
+            if message == self.READY_MARKER:
+                self.ready.set()
+            elif match := PHASES.fullmatch(message):
+                with self.lock:
+                    self.messages.append(match[1])
+
+    def wait_ready(self):
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            if self.process.poll() is not None:
+                break
+            adb("shell", "log", "-t", "scrcpy", self.READY_MARKER)
+            if self.ready.wait(0.25):
+                return
+        raise RuntimeError("Android phase stream did not start")
+
+    def reset(self):
+        with self.lock:
+            self.messages.clear()
+
+    def phases(self):
+        with self.lock:
+            return list(self.messages)
+
+    def close(self):
+        self.process.terminate()
+        try:
+            self.process.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            self.process.kill()
+            self.process.wait()
+        self.reader.join(timeout=5)
+        self.process.stdout.close()
+
 
 
 def read_metadata(port):
@@ -59,9 +114,9 @@ def read_metadata(port):
     raise RuntimeError("Display metadata did not arrive")
 
 
-def check_attempt():
+def check_attempt(trace):
     adb("shell", "am", "force-stop", PACKAGE)
-    earlier = len(phases())
+    trace.reset()
     fixture_id = secrets.token_hex(4)
     port = int(adb("forward", "tcp:0", f"localabstract:scrcpy_{fixture_id}"))
     observed = []
@@ -74,7 +129,7 @@ def check_attempt():
             with socket.create_connection(("127.0.0.1", port), timeout=5):
                 deadline = time.monotonic() + 10
                 while time.monotonic() < deadline:
-                    observed = phases()[earlier:]
+                    observed = trace.phases()
                     if "receiver-started" in observed:
                         break
                     time.sleep(0.25)
@@ -84,7 +139,7 @@ def check_attempt():
             raise RuntimeError("Phone reported a startup failure")
         return observed
     except (RuntimeError, TimeoutError, OSError, subprocess.TimeoutExpired):
-        print(json.dumps({"outcome": "failed", "observedPhases": phases()[earlier:]}), flush=True)
+        print(json.dumps({"outcome": "failed", "observedPhases": trace.phases()}), flush=True)
         raise
     finally:
         adb("forward", "--remove", f"tcp:{port}")
@@ -107,8 +162,13 @@ def main():
     apk = Path(sys.argv[1])
     adb("install", str(apk), timeout=60)
     print(json.dumps({"apiLevel": int(adb("shell", "getprop", "ro.build.version.sdk"))}), flush=True)
-    for attempt in range(1, 4):
-        print(json.dumps({"attempt": attempt, "phases": check_attempt()}), flush=True)
+    trace = PhaseStream()
+    try:
+        trace.wait_ready()
+        for attempt in range(1, 4):
+            print(json.dumps({"attempt": attempt, "phases": check_attempt(trace)}), flush=True)
+    finally:
+        trace.close()
     print(json.dumps({"outcome": "passed", "coldAppLaunches": 3, "physicalDevice": False}), flush=True)
 
 
