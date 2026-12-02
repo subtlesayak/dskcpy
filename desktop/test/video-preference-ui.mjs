@@ -62,7 +62,7 @@ try { for(const variant of [
     else if(seed&&localStorage.getItem(key)===null)localStorage.setItem(key,JSON.stringify({version:1,automatic:false}));
   },{seed:!!variant.seed,denied:!!variant.storageDenied,key});
   if(variant.rtl||variant.zoom)await page.addInitScript(()=>document.addEventListener('DOMContentLoaded',()=>{
-    document.querySelector('#video-quality-setting label').lastChild.textContent=' Videoqualität automatisch anpassen';
+    document.querySelector('#video-automatic').labels[0].lastChild.textContent=' Videoqualität automatisch anpassen';
     document.querySelector('#options-heading h2').textContent='Übertragungsoptionen';
   }));
   const ready=async()=>{await page.locator('#stream-panel').waitFor({state:'visible'});await until(()=>page.locator('#display').evaluate(c=>c.width===640),'stream header');};
@@ -74,6 +74,7 @@ try { for(const variant of [
   const stop=async s=>{await confirmReceiverAction(page);await until(()=>s.socket.destroyed&&!b.receiver.status().connected,'Stop');};
   try {
     let s=await connect();const automatic=page.locator('#video-automatic');
+    const automaticLabel=page.locator('label:has(#video-automatic)');
     if(variant.oldHost||variant.viewOnly||variant.unavailable){
       if(variant.unavailable){
         await page.getByRole('button',{name:'Options',exact:true}).click();
@@ -95,7 +96,7 @@ try { for(const variant of [
     assert.match(message,variant.storageDenied?/Choose it again next time/:/Saved in this browser/);
     const box=await automatic.boundingBox();assert.ok(box.x>=0&&box.x+box.width<=variant.width&&box.y>=0&&box.y+box.height<=variant.height);
     assert.equal(await automatic.evaluate(e=>getComputedStyle(e).outlineStyle),'solid');
-    assert.ok((await page.locator('#video-quality-setting label').boundingBox()).height>=44);
+    assert.ok((await automaticLabel.boundingBox()).height>=44);
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
     const close=await page.locator('#close-options').boundingBox();assert.ok(close.y>=0&&close.y+close.height<=variant.height);
     await new Promise(r=>setTimeout(r,250));
@@ -103,7 +104,7 @@ try { for(const variant of [
     await new Promise(r=>setTimeout(r,150));
     const settled=await page.locator('#stage').evaluate(e=>[e.clientWidth,e.clientHeight,window.__stageResizes]);
     assert.deepEqual(settled.slice(0,2),layout.slice(0,2));assert.ok(settled[2]-layout[2]<=1,'stage resize must settle, not loop each frame');
-    assert.equal(await page.locator('#video-quality-setting label').evaluate(e=>{
+    assert.equal(await automaticLabel.evaluate(e=>{
       const text=e.lastChild;
       return [...text.textContent.matchAll(/\p{L}+/gu)].every(m=>{
         const range=document.createRange();range.setStart(text,m.index);range.setEnd(text,m.index+m[0].length);
@@ -117,7 +118,11 @@ try { for(const variant of [
     const pinned=await page.locator('#close-options').boundingBox();assert.ok(pinned.y>=0&&pinned.y+pinned.height<=variant.height);
     // This WebKit engine's default Tab policy skips checkboxes. Space activation
     // is tested above; test focus scrolling directly without changing OS policy.
-    if(engine==='webkit')await automatic.focus();else await page.keyboard.press('Shift+Tab');
+    if(engine==='webkit')await automatic.focus();else {
+      await page.keyboard.press('Shift+Tab');
+      assert.equal(await page.locator('#video-manual-level').evaluate(e=>document.activeElement===e),true);
+      await page.keyboard.press('Shift+Tab');
+    }
     assert.equal(await automatic.evaluate(e=>document.activeElement===e),true);
     await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
     const focused=await automatic.boundingBox(),heading=await page.locator('#options-heading').boundingBox();
