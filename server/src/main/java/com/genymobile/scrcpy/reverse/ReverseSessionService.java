@@ -22,6 +22,7 @@ import android.os.Looper;
 import android.view.Surface;
 
 import com.genymobile.scrcpy.control.DeviceMessage;
+import com.genymobile.scrcpy.util.Ln;
 
 import java.io.Closeable;
 import java.io.IOException;
@@ -210,7 +211,11 @@ public final class ReverseSessionService extends Service {
         stopSession("Waiting for the computer…");
         scid = nextScid;
         final long token = state.begin();
-        if (!startProtectedSession()) return;
+        if (!startProtectedSession()) {
+            Ln.i("Reverse phone startup: foreground-failed");
+            return;
+        }
+        Ln.i("Reverse phone startup: foreground-ready");
         new Thread(() -> {
             try {
                 UsbTransport usb;
@@ -218,15 +223,25 @@ public final class ReverseSessionService extends Service {
                     if (!state.isCurrent(token)) return;
                     usb = new UsbTransport("scrcpy_" + nextScid);
                     transport = usb;
+                    Ln.i("Reverse phone startup: listener-ready");
                 }
                 usb.accept();
                 main.post(() -> {
                     if (!state.isCurrent(token)) { closeQuietly(usb); return; }
-                    try { connected(token, usb.video.getInputStream(), usb.control.getOutputStream()); }
-                    catch (IOException e) { stopSession("Computer connection closed. Start a new stream."); }
+                    try {
+                        connected(token, usb.video.getInputStream(), usb.control.getOutputStream());
+                    } catch (IOException e) {
+                        Ln.i("Reverse phone startup: transport-failed");
+                        stopSession("Computer connection closed. Start a new stream.");
+                    }
                 });
             } catch (IOException | RuntimeException e) {
-                main.post(() -> { if (state.isCurrent(token)) stopSession("Could not connect to the computer. Start a new stream."); });
+                main.post(() -> {
+                    if (state.isCurrent(token)) {
+                        Ln.i("Reverse phone startup: transport-failed");
+                        stopSession("Could not connect to the computer. Start a new stream.");
+                    }
+                });
             }
         }, "reverse-connect").start();
         changed();
@@ -254,6 +269,7 @@ public final class ReverseSessionService extends Service {
         decoder.start(fatal -> main.post(() -> {
             if (state.isCurrent(token)) stopSession(fatal ? "The stream ended. Start a new session to reconnect." : "Computer disconnected.");
         }));
+        if (scid != null) Ln.i("Reverse phone startup: receiver-started");
         updateVideoVisibility();
         changed();
     }
@@ -331,7 +347,11 @@ public final class ReverseSessionService extends Service {
         UsbTransport(String socketName) throws IOException { server = new LocalServerSocket(socketName); }
         void accept() throws IOException {
             LocalSocket first = server.accept();
-            synchronized (this) { if (closed) { first.close(); throw new IOException("Closed"); } video = first; }
+            synchronized (this) {
+                if (closed) { first.close(); throw new IOException("Closed"); }
+                video = first;
+                Ln.i("Reverse phone startup: video-accepted");
+            }
             video.setReceiveBufferSize(64 * 1024);
             byte[] metadata = new byte[65]; // Scrcpy dummy byte + 64-byte device name.
             byte[] model = Build.MODEL.getBytes(StandardCharsets.UTF_8);
@@ -339,7 +359,11 @@ public final class ReverseSessionService extends Service {
             video.getOutputStream().write(metadata);
             video.getOutputStream().flush();
             LocalSocket second = server.accept();
-            synchronized (this) { if (closed) { second.close(); throw new IOException("Closed"); } control = second; }
+            synchronized (this) {
+                if (closed) { second.close(); throw new IOException("Closed"); }
+                control = second;
+                Ln.i("Reverse phone startup: control-accepted");
+            }
         }
         @Override public synchronized void close() {
             closed = true; closeQuietly(control); closeQuietly(video); closeQuietly(server);

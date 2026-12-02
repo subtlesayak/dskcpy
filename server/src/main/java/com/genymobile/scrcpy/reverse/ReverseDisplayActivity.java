@@ -154,23 +154,35 @@ public final class ReverseDisplayActivity extends AppCompatActivity
         // Keep an undelivered launch across recreation in this process, without
         // saving it to disk or reusing it after the service has taken it.
         pendingUsb = new ViewModelProvider(this).get(UsbLaunchModel.class).pending;
-        pendingUsb.offer(getIntent().getStringExtra("scid"));
-        getIntent().removeExtra("scid");
+        rememberUsbLaunch(getIntent());
         showConnectionInfo();
         bound = bindService(new Intent(this, ReverseSessionService.class), serviceConnection, BIND_AUTO_CREATE);
     }
 
+    private void rememberUsbLaunch(Intent intent) {
+        if (pendingUsb.offer(intent.getStringExtra("scid"))) {
+            Ln.i("Reverse phone startup: launch-retained");
+        }
+        intent.removeExtra("scid");
+    }
+
     private void startPendingUsb() {
+        if (!pendingUsb.hasPending()) return;
+        if (!activityVisible) {
+            Ln.i("Reverse phone startup: wait-visible");
+        } else if (session == null) {
+            Ln.i("Reverse phone startup: wait-service");
+        }
         String scid = pendingUsb.takeIfReady(activityVisible, session != null);
         if (scid != null) {
+            Ln.i("Reverse phone startup: launch-dispatched");
             session.startUsb(scid);
         }
     }
 
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
-        pendingUsb.offer(intent.getStringExtra("scid"));
-        intent.removeExtra("scid");
+        rememberUsbLaunch(intent);
         setIntent(intent);
         startPendingUsb();
     }
@@ -182,8 +194,8 @@ public final class ReverseDisplayActivity extends AppCompatActivity
             session.observe(sessionChanged);
             syncSession();
             session.setVisible(true);
-            startPendingUsb();
         }
+        startPendingUsb();
     }
 
     @Override protected void onStop() {
