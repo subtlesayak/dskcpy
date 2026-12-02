@@ -32,12 +32,19 @@ async function until(check, label) {
 async function proxyHost(tls, hostname, filename) {
   let broker, captures = 0, offline = false, directoryUnavailable = false, dropNextBootstrap = false, droppedBootstraps = 0, alternateProof;
   const natives = new Set(), sockets = new Set();
+  let dropNextApprovalPoll = false, droppedApprovalPolls = 0;
   let directoryUpdate;
   const updatedCss = Buffer.concat([await readFile(new URL('../../gui/receiver/receiver.css', import.meta.url)),
     Buffer.from('\n/* verified directory update fixture */\n')]);
   const requestOptions = req => ({ hostname: '127.0.0.1', port: broker.port, path: req.url, method: req.method, headers: req.headers });
   const proxy = https.createServer(tls, (req, res) => {
     if (offline) { req.socket.destroy(); return; }
+    if (dropNextApprovalPoll && req.method === 'POST' && req.url === '/stream/trusted/status') {
+      dropNextApprovalPoll = false;
+      droppedApprovalPolls++;
+      req.socket.destroy();
+      return;
+    }
     if (directoryUnavailable && (req.url === '/computers/' || req.url === '/computers/computers.mjs')) {
       res.writeHead(503).end('Synthetic partial update');
       return;
@@ -107,6 +114,8 @@ async function proxyHost(tls, hostname, filename) {
     proveIdentity(origin, challenge) { return store.proveIdentity(origin, challenge); },
     dropBootstrap() { dropNextBootstrap = true; },
     get droppedBootstraps() { return droppedBootstraps; },
+    dropApprovalPoll() { dropNextApprovalPoll = true; },
+    get droppedApprovalPolls() { return droppedApprovalPolls; },
     setDirectoryUnavailable(value) { directoryUnavailable = value; },
     updateDirectory(value) { directoryUpdate = value; },
     setOffline(value) { offline = value; if (value) for (const socket of sockets) socket.destroy(); },
@@ -300,7 +309,9 @@ try {
   await a.broker.trustAction('deny-stream', abandonedRequest);
   await receiver.close();
 
+  a.dropApprovalPoll();
   receiver = await select(directory, nameA);
+  await until(() => a.droppedApprovalPolls === 1, 'The proxy should drop one approval status poll');
   await a.broker.trustAction('deny-stream', a.broker.trustedStatus().streamRequest.id);
   await directory.getByRole('status').filter({ hasText: 'The computer denied the request' }).waitFor();
   assert.equal(a.captures, 1); await receiver.close();

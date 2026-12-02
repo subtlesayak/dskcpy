@@ -35,12 +35,12 @@ export function rememberedBrowser({ connectApproved, document = globalThis.docum
     reconnect.disabled = !available || Boolean(connectionAttempt);
     if (forget) forget.disabled = forgetting || Boolean(connectionAttempt);
   }
-  async function request(route, body = {}) {
+  async function request(route, body = {}, timeoutMs = 10000) {
     const response = await fetch(`/stream/${route}`, { method: 'POST', credentials: 'same-origin',
-      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(10000) });
-    const result = await response.json();
-    if (!response.ok) throw Object.assign(new Error(result.error || 'The host could not finish this request.'), { status: response.status });
-    return result;
+      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(timeoutMs) });
+    if (response.ok) return response.json();
+    const result = await response.json().catch(() => null);
+    throw Object.assign(new Error(result?.error || 'The host could not finish this request.'), { status: response.status });
   }
   async function status() {
     if (location.protocol !== 'https:' || forgetting) return false;
@@ -177,10 +177,23 @@ export function rememberedBrowser({ connectApproved, document = globalThis.docum
       feedback.textContent = 'Waiting for host approval';
       onWaiting();
       const deadline = performance.now() + (hasWindow ? remaining : Math.min(120000, pending.expiresAt - Date.now()));
+      let retriedPoll = false;
       while (!attempt.cancelled && performance.now() < deadline) {
         if (owner && !canClaim()) { await new Promise(resolve => setTimeout(resolve, 1000)); continue; }
-        const result = await request('trusted/status', { id: attempt.id });
+        let result;
+        try {
+          const pollTimeout = Math.max(1, Math.min(10000, Math.ceil(deadline - performance.now())));
+          result = await request('trusted/status', { id: attempt.id }, pollTimeout);
+        } catch (error) {
+          if (attempt.cancelled || performance.now() >= deadline) break;
+          const transient = error instanceof TypeError || error.name === 'TimeoutError' || error.status >= 500;
+          if (retriedPoll || !transient) throw error;
+          retriedPoll = true;
+          await new Promise(resolve => setTimeout(resolve, Math.min(1000, Math.max(0, deadline - performance.now()))));
+          continue;
+        }
         if (attempt.cancelled) return await finishCancellation();
+        if (performance.now() >= deadline) break;
         if (/^[A-Za-z0-9_-]{32}$/.test(result.key || '')) {
           if (connectApproved(result.key)) return 'approved';
           await cancelConnection(attempt);
