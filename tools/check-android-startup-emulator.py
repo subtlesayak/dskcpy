@@ -366,7 +366,7 @@ def check_touch(control, gesture, expected_actions, *coordinates):
         raise RuntimeError("Drag did not move across the surface")
 
 
-def check_playback(video, control, trace, fixtures, *, test_mute):
+def check_playback(video, control, trace, fixtures, *, test_mute, test_stop):
     video.settimeout(3)
     video.sendall(struct.pack(">IIII", 0x53524431, 1, 320, 180))
     red, green, (audio_head, audio_packets) = fixtures
@@ -395,29 +395,34 @@ def check_playback(video, control, trace, fixtures, *, test_mute):
     after = wait_for_color(video, *green, 1, pts)
     expect_control(control, 4, lambda payload: pts < int.from_bytes(payload, "big") <= after)
     check_audio(video, control, trace, audio_packets, generation, 4_000_000)
-    tap_control("Stop session")
-    print(json.dumps({"sessionStage": "tapped Stop"}), flush=True)
-    expect_system_actions(control, 9)
-    expect_closed(video)
+    if test_stop:
+        tap_control("Stop session")
+        print(json.dumps({"sessionStage": "tapped Stop"}), flush=True)
+        expect_system_actions(control, 9)
+        expect_closed(video)
+    else:
+        video.close()
     expect_closed(control)
-    print(json.dumps({"sessionStage": "Stop closed both forwarded sockets"}), flush=True)
+    print(json.dumps({"sessionStage": "Stop closed both sockets" if test_stop else
+                      "Video peer disconnect closed the control socket"}), flush=True)
     return {"generatedSource": "H.264 320x180", "visibleBeforeHome": True, "visibleAfterReturn": True,
             "sameVideoSocket": True, "tapReleased": True, "dragReleased": True,
             "pauseAndResume": True, "frameAcksBeforeAndAfterHome": True,
             "opus48kStereo": True, "audioTrackWritesBeforeAndAfterHome": True,
             "audioDisableAndEnable": True, "resumeWithoutNewOpusConfig": True,
             "toolbarMuteAndUnmuteExercised": test_mute,
-            "stopActionAndTransportClose": True}
+            "disconnectMode": "toolbar Stop" if test_stop else "video peer disconnect",
+            "controlSocketClosed": True}
 
 
-def check_attempt(trace, fixtures, *, cold, test_mute):
+def check_attempt(trace, fixtures, *, cold, test_mute, test_stop):
     if cold:
         adb("shell", "am", "force-stop", PACKAGE)
         prior_process = None
     else:
         prior_process = adb("shell", "pidof", PACKAGE)
         if not prior_process:
-            raise RuntimeError("Android receiver process did not survive Stop")
+            raise RuntimeError("Android receiver process did not survive teardown")
     trace.reset()
     fixture_id = secrets.token_hex(4)
     port = int(adb("forward", "tcp:0", f"localabstract:scrcpy_{fixture_id}"))
@@ -437,13 +442,13 @@ def check_attempt(trace, fixtures, *, cold, test_mute):
                         break
                     time.sleep(0.25)
                 if "receiver-started" in observed and fixtures is not None:
-                    playback = check_playback(video, control, trace, fixtures, test_mute=test_mute)
+                    playback = check_playback(video, control, trace, fixtures, test_mute=test_mute, test_stop=test_stop)
         if [p for p in observed if p in REQUIRED] != REQUIRED:
             raise RuntimeError("Unexpected phone startup phase order")
         if "foreground-failed" in observed or "transport-failed" in observed:
             raise RuntimeError("Phone reported a startup failure")
         if prior_process is not None and adb("shell", "pidof", PACKAGE) != prior_process:
-            raise RuntimeError("New stream after Stop did not use the same Android app process")
+            raise RuntimeError("New stream did not use the same Android app process")
         return observed, playback
     except (RuntimeError, TimeoutError, OSError, subprocess.SubprocessError, ET.ParseError) as error:
         detail = str(error) if type(error) is RuntimeError else type(error).__name__
@@ -482,7 +487,8 @@ def main():
         for attempt in range(1, 4):
             cold = attempt != 2
             observed, playback = check_attempt(
-                trace, fixtures if attempt == 1 else None, cold=cold, test_mute="--test-mute" in sys.argv[2:],
+                trace, fixtures if attempt == 1 else None, cold=cold,
+                test_mute="--test-mute" in sys.argv[2:], test_stop="--test-stop" in sys.argv[2:],
             )
             print(json.dumps({"attempt": attempt, "cold": cold, "phases": observed}), flush=True)
             if playback is not None:
@@ -490,7 +496,7 @@ def main():
     finally:
         trace.close()
         adb("shell", "am", "force-stop", PACKAGE)
-    print(json.dumps({"outcome": "passed", "coldAppLaunches": 2, "sameProcessLaunchesAfterStop": 1,
+    print(json.dumps({"outcome": "passed", "coldAppLaunches": 2, "sameProcessLaunchesAfterDisconnect": 1,
                       "physicalDevice": False}), flush=True)
 
 
