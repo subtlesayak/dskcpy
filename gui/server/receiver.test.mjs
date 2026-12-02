@@ -1017,6 +1017,27 @@ for (const expiresInMs of [60_000, 15]) test(`a dropped approval poll keeps the 
   if (stillValid) { h.sockets[1].emit('open'); assert.equal(h.sockets[1].sent[0], 'r'.repeat(32)); }
 });
 
+test('a lost initial reply recovers the existing approval without sending another request', async t => {
+  const h = receiver(t);
+  h.socket.close(1000);
+  await new Promise(setImmediate);
+  const id = 'f'.repeat(32), calls = [];
+  const paired = { status: 'approved', streamApproval: true };
+  h.context.fetch = async (url, options) => {
+    calls.push(url);
+    let value = paired;
+    if (url.endsWith('/trusted/connect')) throw new TypeError('Lost request reply');
+    if (url.endsWith('/remember/status') && calls.includes('/stream/trusted/connect')) value = { ...paired, requestId: id, requestExpiresInMs: 1000 };
+    if (url.endsWith('/trusted/status')) { assert.equal(JSON.parse(options.body).id, id); value = { status: 'denied' }; }
+    return { ok: true, json: async () => value };
+  };
+  await h.$('paired-refresh').emit('click');
+  await new Promise(setImmediate);
+  assert.equal(await h.$('remembered-reconnect').emit('click'), 'denied');
+  assert.deepEqual(calls.slice(-3), ['/stream/trusted/connect', '/stream/remember/status', '/stream/trusted/status']);
+  assert.equal(h.sockets.length, 1);
+});
+
 test('a competing connection request disables retry until host availability is refreshed', async t => {
   const h = receiver(t);
   h.socket.close(1000);
