@@ -1,13 +1,13 @@
 # Build identity and compatible upgrades
 
 `dskcpy.properties` is the fork's artifact identity. Android builds now use
-version code **50003** for the 21 November preview, above the earlier **50001**
-and **50002** development candidates.
+version code **50003** for the 21 November preview and **50004** for the
+2 December preview.
 Future distributed Android versions must increase this code. Keep the package
 `com.genymobile.scrcpy` and the existing signing lineage to preserve installed
 settings and app data.
 
-Artifact version `0.1.0-preview.20261121` is separate from the inherited scrcpy wire version
+The artifact version is separate from the inherited scrcpy wire version
 `4.1` and reverse protocol `1`. Both Gradle and standalone-server builds accept
 the existing native client's `4.1` argument. This change does not renegotiate
 reverse framing or message IDs.
@@ -30,6 +30,20 @@ or different signer. ADB must select exactly one authorized device; set
 private temporary directory and removed even when verification fails. No app is
 installed, uninstalled or modified. For offline comparison, use
 `--installed-apk OLD_APK` instead of `--device`.
+
+Before distributing a new Android preview, use the APK from the latest published
+dskcpy release as the baseline:
+
+```sh
+node tools/check-android-upgrade.mjs \
+  --apk candidate.apk --previous-release-apk previous-release.apk \
+  --sdk-tools "$ANDROID_HOME/build-tools/36.0.0" --require-current
+```
+
+This release check requires a strictly higher version code and the same signer.
+The device and offline installed-app checks still allow same-version replacement
+with the same signer. You can combine the release check with an installed-app
+check when both comparisons are needed.
 
 Use `--require-current` to ensure a candidate matches the source's artifact
 version/code. `--output NEW_FILE` writes a hash/identity receipt without

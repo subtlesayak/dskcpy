@@ -32,6 +32,14 @@ export function compareUpgrade(candidate, installed) {
   return { compatible: true, action: candidate.versionCode === installed.versionCode ? 'same-version replacement' : 'upgrade' };
 }
 
+export function compareReleaseUpgrade(candidate, previous) {
+  const comparison = compareUpgrade(candidate, previous);
+  if (comparison.action !== 'upgrade') {
+    throw new Error('Published APK version code must increase. Bump the source version code and rebuild before distributing.');
+  }
+  return comparison;
+}
+
 export async function inspectApk(apk, sdkTools, run = execute) {
   const file = path.resolve(apk);
   if (!(await stat(file)).isFile()) throw new Error('APK is not a regular file');
@@ -68,7 +76,7 @@ export function parseArgs(args) {
     if (['--device', '--help', '--require-current'].includes(key)) {
       if (values[key]) throw new Error('Duplicate option');
       values[key] = true;
-    } else if (['--apk', '--sdk-tools', '--installed-apk', '--output', '--adb'].includes(key)
+    } else if (['--apk', '--sdk-tools', '--installed-apk', '--previous-release-apk', '--output', '--adb'].includes(key)
         && args[i + 1] && !args[i + 1].startsWith('--') && !values[key]) values[key] = args[++i];
     else throw new Error('Invalid upgrade-check option');
   }
@@ -80,8 +88,9 @@ export function parseArgs(args) {
 export async function main(args, log = console.log) {
   const options = parseArgs(args);
   if (options['--help']) {
-    log('node tools/check-android-upgrade.mjs --apk FILE --sdk-tools SDK/build-tools/VERSION [--device | --installed-apk FILE] [--require-current] [--output NEW_FILE] [--adb FILE]');
+    log('node tools/check-android-upgrade.mjs --apk FILE --sdk-tools SDK/build-tools/VERSION [--device | --installed-apk FILE] [--previous-release-apk FILE] [--require-current] [--output NEW_FILE] [--adb FILE]');
     log('Read-only: verifies APK signatures and version compatibility; never installs or uninstalls. --device privately pulls the installed base APK into a temporary directory and removes it.');
+    log('--previous-release-apk compares against the last published APK and requires a strictly higher version code.');
     return;
   }
   const candidate = await inspectApk(options['--apk'], options['--sdk-tools']);
@@ -89,11 +98,17 @@ export async function main(args, log = console.log) {
   if (options['--require-current'] && (candidate.versionCode !== build.androidVersionCode || candidate.versionName !== build.version)) {
     throw new Error('APK does not match the current source build identity');
   }
+  let releaseBaseline;
+  if (options['--previous-release-apk']) {
+    const previous = await inspectApk(options['--previous-release-apk'], options['--sdk-tools']);
+    releaseBaseline = { previous, comparison: compareReleaseUpgrade(candidate, previous) };
+  }
   let installed;
   if (options['--device']) installed = await inspectInstalled(options['--adb'] || 'adb', options['--sdk-tools'], { serial: process.env.ANDROID_SERIAL });
   if (options['--installed-apk']) installed = await inspectApk(options['--installed-apk'], options['--sdk-tools']);
   const result = { schemaVersion: 1, build, candidate, comparison: installed ? compareUpgrade(candidate, installed) : null,
     installed: installed ? { versionCode: installed.versionCode, signerSha256: installed.signerSha256 } : null,
+    ...(releaseBaseline ? { releaseBaseline } : {}),
     limitations: 'Exact signer match only; key rotation needs separate lineage review. Compatibility is not an install/data-preservation test.' };
   if (options['--output']) await writeFile(options['--output'], JSON.stringify(result, null, 2) + '\n', { flag: 'wx' });
   log(JSON.stringify(result, null, 2));
