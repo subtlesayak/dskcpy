@@ -11,6 +11,11 @@ simulated media and physical-device results.
 
 | PR | Merged source | Change |
 | --- | --- | --- |
+| [#77](https://github.com/subtlesayak/dskcpy/pull/77) | `6014a6b4` | Host presets include 4K and 60 FPS targets. The receiver can adjust frame rate and bitrate during a share within Host limits. Sustained physical 4K at 60 FPS remains unverified. |
+| [#82](https://github.com/subtlesayak/dskcpy/pull/82) | `6558845e` | Native viewer, USB clipboard acknowledgment and Android capture teardown fixes. Physical camera, audio routing and USB teardown still need device testing. |
+| [#83](https://github.com/subtlesayak/dskcpy/pull/83) | `c41d309b` | The receiver sends the first mouse hover immediately after idle and coalesces subsequent movement. Physical latency still needs measurement. |
+| [#80](https://github.com/subtlesayak/dskcpy/pull/80) | `26a0ae18` | The browser explains when it cannot enter or exit fullscreen or rotate the screen automatically. |
+| [#72](https://github.com/subtlesayak/dskcpy/pull/72), [#76](https://github.com/subtlesayak/dskcpy/pull/76) | `2ef37f71`, `d247b7dd` | Firefox receiver checks are part of CI. When WebRTC lacks H.264 and WebCodecs is available, the receiver selects WebCodecs on initial connection. |
 | [#74](https://github.com/subtlesayak/dskcpy/pull/74) | `31f751ac` | Mouse hover, physical keyboard input when the browser picture has focus, and fine trackpad movement. Together with the installable web receiver changes, this is the 2 December preview. |
 | [#60](https://github.com/subtlesayak/dskcpy/pull/60) | `113f53b5` | Installable browser receiver, offline saved-computer list, same-window pairing and trusted-HTTPS LAN pairing. Browser setup over a network works without ADB. Each new stream still requires host approval and an active route to the host. |
 | [#62](https://github.com/subtlesayak/dskcpy/pull/62) | `2eda11d9` | An authorized Android USB launch survives Activity recreation and is delivered once the receiver is visible and the service is bound. The wire protocol and Android version code are unchanged. The historical display-socket stall still needs a physical reproduction. |
@@ -72,6 +77,10 @@ assets match the release checksums. Android 50004 passed 117 unit tests across
 19 suites. The released APK passed alignment, signature and upgrade
 compatibility checks against 50003. A physical update and retained-data test
 remain open.
+
+The [published APK upgrade test](https://github.com/subtlesayak/dskcpy/actions/runs/46881638707)
+on an Android 16 emulator retained the audio and touch defaults after updating
+from 50003 to 50004 and confirmed Android rejected a downgrade.
 
 A separately signed Mac build with the December receiver changes passed
 direct keyboard input and two-finger scrolling on a physical laptop.
