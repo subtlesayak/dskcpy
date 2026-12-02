@@ -30,7 +30,7 @@ jobs:
             sudo apt-get install -y -qq ffmpeg
           fi
           ffmpeg -v error -nostdin -f lavfi -i color=red:s=320x180 -frames:v 1 -threads 1 -c:v libx264 -f h264 -y /dev/null
-      - name: Verify three ADB handoffs and generated video recovery
+      - name: Verify emulator handoffs, video recovery and touch messages
         shell: bash
         run: |
           sudo chown "$USER" /dev/kvm

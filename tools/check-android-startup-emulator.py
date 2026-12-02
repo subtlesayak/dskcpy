@@ -148,14 +148,17 @@ def send_packet(video, flags, pts, payload):
     video.sendall(struct.pack(">IQI", len(payload), pts, flags) + payload)
 
 
-def color_visible(channel):
-    png = subprocess.run(
+def screenshot():
+    return subprocess.run(
         adb_args("exec-out", "screencap", "-p"), capture_output=True, timeout=5, check=True,
     ).stdout
+
+
+def color_visible(channel):
     rgb = subprocess.run(
         ["ffmpeg", "-v", "error", "-f", "png_pipe", "-i", "pipe:0", "-vf", "scale=32:32",
          "-frames:v", "1", "-threads", "1", "-pix_fmt", "rgb24", "-f", "rawvideo", "pipe:1"],
-        input=png, capture_output=True, timeout=5, check=True,
+        input=screenshot(), capture_output=True, timeout=5, check=True,
     ).stdout
     if len(rgb) != 32 * 32 * 3:
         raise RuntimeError("Unexpected emulator screen sample dimensions")
@@ -176,16 +179,69 @@ def wait_for_color(video, config, frames, channel, pts):
     raise RuntimeError("Generated video color was not rendered")
 
 
-def check_playback(video, clips):
+def read_exact(control, size):
+    buffer = bytearray()
+    while len(buffer) < size:
+        chunk = control.recv(size - len(buffer))
+        if not chunk:
+            raise RuntimeError("Emulator control socket closed")
+        buffer.extend(chunk)
+    return bytes(buffer)
+
+
+def expect_control(control, kind, match):
+    payload_sizes = {3: 31, 4: 8, 5: 1, 6: 8}
+    deadline = time.monotonic() + 8
+    while (remaining := deadline - time.monotonic()) > 0:
+        control.settimeout(remaining)
+        packet_kind = read_exact(control, 1)[0]
+        if packet_kind not in payload_sizes:
+            raise RuntimeError("Unexpected emulator control message type")
+        payload = read_exact(control, payload_sizes[packet_kind])
+        if packet_kind == kind and match(payload):
+            return payload
+    raise RuntimeError("Expected emulator control message did not arrive")
+
+
+def check_touch(control, gesture, expected_actions, *coordinates):
+    adb("shell", "input", gesture, *(str(value) for value in coordinates))
+    touches = [
+        expect_control(control, 3, lambda payload: payload[0] == action)
+        for action in expected_actions
+    ]
+    fields = [struct.unpack(">BQIIHHHII", payload) for payload in touches]
+    if len({row[1] for row in fields}) != 1:
+        raise RuntimeError("Pointer changed during emulator gesture")
+    for _, _, x, y, width, height, *_ in fields:
+        if not (0 <= x < width and 0 <= y < height):
+            raise RuntimeError("Touch coordinates fell outside the video surface")
+    if len(fields) == 3 and not fields[0][2] < fields[-1][2]:
+        raise RuntimeError("Drag did not move across the surface")
+
+
+def check_playback(video, control, clips):
     video.settimeout(3)
     video.sendall(struct.pack(">IIII", 0x53524431, 1, 320, 180))
     red, green = clips
     pts = wait_for_color(video, *red, 0, 0)
+    expect_control(control, 4, lambda payload: 0 < int.from_bytes(payload, "big") <= pts)
+    png = screenshot()
+    if png[:8] != b"\x89PNG\r\n\x1a\n":
+        raise RuntimeError("Expected disposable emulator PNG")
+    screen_width, screen_height = struct.unpack(">II", png[16:24])
+    x, y = screen_width // 2, screen_height // 2
+    move = screen_width // 12
+    check_touch(control, "tap", (0, 1), x, y)
+    check_touch(control, "swipe", (0, 2, 1), x - move, y, x + move, y, 350)
     adb("shell", "input", "keyevent", "KEYCODE_HOME")
-    time.sleep(2)
+    expect_control(control, 5, lambda payload: payload == b"\x07")
     adb("shell", "am", "start", "-W", "-n", f"{PACKAGE}/.reverse.ReverseDisplayActivity")
-    wait_for_color(video, *green, 1, pts)
-    return {"generatedSource": "H.264 320x180", "visibleBeforeHome": True, "visibleAfterReturn": True, "sameVideoSocket": True}
+    expect_control(control, 5, lambda payload: payload == b"\x08")
+    after = wait_for_color(video, *green, 1, pts)
+    expect_control(control, 4, lambda payload: pts < int.from_bytes(payload, "big") <= after)
+    return {"generatedSource": "H.264 320x180", "visibleBeforeHome": True, "visibleAfterReturn": True,
+            "sameVideoSocket": True, "tapReleased": True, "dragReleased": True,
+            "pauseAndResume": True, "frameAcksBeforeAndAfterHome": True}
 
 
 def check_attempt(trace, clips):
@@ -202,7 +258,7 @@ def check_attempt(trace, clips):
             "-n", f"{PACKAGE}/.reverse.ReverseDisplayActivity", "--es", "scid", fixture_id,
         )
         with read_metadata(port) as video:
-            with socket.create_connection(("127.0.0.1", port), timeout=5):
+            with socket.create_connection(("127.0.0.1", port), timeout=5) as control:
                 deadline = time.monotonic() + 10
                 while time.monotonic() < deadline:
                     observed = trace.phases()
@@ -210,7 +266,7 @@ def check_attempt(trace, clips):
                         break
                     time.sleep(0.25)
                 if "receiver-started" in observed and clips is not None:
-                    playback = check_playback(video, clips)
+                    playback = check_playback(video, control, clips)
         if [p for p in observed if p in REQUIRED] != REQUIRED:
             raise RuntimeError("Unexpected phone startup phase order")
         if "foreground-failed" in observed or "transport-failed" in observed:
