@@ -240,7 +240,12 @@ def main():
     apk = Path(sys.argv[1])
     adb("install", str(apk), timeout=60)
     print(json.dumps({"apiLevel": int(adb("shell", "getprop", "ro.build.version.sdk"))}), flush=True)
-    clips = (generated_clip("red"), generated_clip("lime"))
+    try:
+        clips = (generated_clip("red"), generated_clip("lime"))
+    except (OSError, subprocess.SubprocessError, RuntimeError):
+        print(json.dumps({"fixture": "generated H.264", "prepared": False}), flush=True)
+        raise
+    print(json.dumps({"fixture": "generated H.264", "prepared": True}), flush=True)
     trace = PhaseStream()
     try:
         trace.wait_ready()
