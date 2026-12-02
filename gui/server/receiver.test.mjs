@@ -521,15 +521,19 @@ test('precision trackpad wheel accumulates subpixel movement in either pointer m
   }
 });
 
-test('direct mouse hover sends only the latest position, with no click or scroll', async t => {
+test('direct mouse hover sends immediately after idle and coalesces later positions in order', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   const h = receiver(t);
   const move = (x, y, pointerType = 'mouse', buttons = 0) =>
     h.$('display').emit('pointermove', { pointerType, buttons, pointerId: 1, clientX: x, clientY: y });
   move(40, 70); move(110, 160); move(220, 310, 'touch'); move(240, 330, 'mouse', 2);
-  assert.equal(inputs(h).length, 0);
-  await new Promise(resolve => setTimeout(resolve, 25));
-  const [hover] = inputs(h);
   assert.equal(inputs(h).length, 1);
+  assert.equal(inputs(h)[0].readUInt32BE(1), 32);
+  t.mock.timers.tick(15);
+  assert.equal(inputs(h).length, 1);
+  t.mock.timers.tick(1);
+  const [, hover] = inputs(h);
+  assert.equal(inputs(h).length, 2);
   assert.equal(validBrowserInput(hover, 640, 480), true);
   assert.equal(hover[0], 7);
   assert.equal(hover.readUInt32BE(1), 88);
@@ -541,16 +545,20 @@ test('direct mouse hover sends only the latest position, with no click or scroll
   pointer(h, 'pointerdown', 1, 80, 100, 'mouse');
   pointer(h, 'pointermove', 1, 90, 110, 'mouse');
   pointer(h, 'pointerup', 1, 90, 110, 'mouse');
-  assert.deepEqual(inputs(h).slice(1).map(data => data[0] === 7 ? 'hover' : data[1]), ['hover', 0, 2, 1]);
+  assert.deepEqual(inputs(h).slice(2).map(data => data[0] === 7 ? 'hover' : data[1]), ['hover', 0, 2, 1]);
   move(100, 120);
+  move(110, 130);
   h.$('touch').emit('click');
   move(120, 140);
-  await new Promise(resolve => setTimeout(resolve, 25));
-  assert.equal(inputs(h).length, 5);
+  t.mock.timers.tick(32);
+  assert.equal(inputs(h).length, 7);
+  h.$('touch').emit('click');
+  move(130, 150);
+  assert.equal(inputs(h).length, 8);
 
   const view = receiver(t, { viewOnly: true });
   view.$('display').emit('pointermove', { pointerType: 'mouse', buttons: 0, pointerId: 1, clientX: 110, clientY: 160 });
-  await new Promise(resolve => setTimeout(resolve, 25));
+  t.mock.timers.tick(32);
   assert.equal(inputs(view).length, 0);
 });
 

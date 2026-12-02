@@ -297,6 +297,17 @@ try {
     report.adaptiveVideo={injectedAdvisory:true,actualNativeBitrateQualified:false,fixedCommands:adaptiveCommands,retainedAudioAndHeldInput:true,manualRestore:true,keyboardToggle:true};
   }
   const canvas = page.locator('#display'), bounds = await canvas.boundingBox();
+  if (engine === 'chromium' && transport === 'webrtc') {
+    const beforeHover = inputs.length;
+    await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+    await until(() => inputs.slice(beforeHover).some(packet => packet[0] === 7), 'direct hover reaches the host');
+    const hover = inputs.slice(beforeHover).find(packet => packet[0] === 7);
+    assert.ok(Math.abs(hover.readUInt32BE(1) - fixture.width / 2) <= 1);
+    assert.ok(Math.abs(hover.readUInt32BE(5) - fixture.height / 2) <= 1);
+    assert.deepEqual([hover.readInt32BE(13), hover.readInt32BE(17)], [0, 0]);
+    assert.equal(touches.size, 0);
+    report.directHoverMapped = true;
+  }
   const beforeTap = counts.pointer, tapStart = inputs.length;
   await page.touchscreen.tap(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
   await until(() => counts.pointer >= beforeTap + 2, 'touch down/up');

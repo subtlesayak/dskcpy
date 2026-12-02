@@ -782,6 +782,7 @@ static void mac_scroll(struct sc_receiver *receiver, const struct sc_device_msg 
             s->display_bounds.size.width, s->display_bounds.size.height, &x, &y)) return;
     mac_cancel_input(s);
     mac_mouse(s, kCGEventMouseMoved, CGPointMake(x, y));
+    if (!msg->reverse_scroll.dx && !msg->reverse_scroll.dy) return;
     CGEventRef event = CGEventCreateScrollWheelEvent(NULL, kCGScrollEventUnitPixel, 2,
         -msg->reverse_scroll.dy, -msg->reverse_scroll.dx);
     if (event) { CGEventPost(kCGHIDEventTap, event); CFRelease(event); }
