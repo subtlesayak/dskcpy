@@ -17,11 +17,17 @@ jobs:
       - run: npm ci --prefix gui --ignore-scripts
       - run: npm ci --prefix desktop --ignore-scripts
       - run: node desktop/node_modules/playwright/cli.js install --with-deps firefox
-      - run: sudo apt-get install -y ffmpeg
+      - run: sudo apt-get install -y ffmpeg pulseaudio pulseaudio-utils
       - run: node desktop/test/browser-media-ui.mjs firefox firefox-auto-video
       - name: Check Firefox audio and video together
         if: ${{ !cancelled() }}
-        run: node desktop/test/browser-media-ui.mjs firefox auto
+        run: |
+          pulseaudio --start --exit-idle-time=-1
+          pactl info
+          sink_module=$(pactl load-module module-null-sink sink_name=dskcpy_fixture rate=48000 channels=2)
+          trap 'pactl unload-module "$sink_module"' EXIT
+          pactl set-default-sink dskcpy_fixture
+          PULSE_SINK=dskcpy_fixture node desktop/test/browser-media-ui.mjs firefox auto
       - uses: actions/upload-artifact@v7
         if: always()
         with:
