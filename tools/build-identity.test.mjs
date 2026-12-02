@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, writeFile, symlink, rm, readFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, writeFile, symlink, rm, readFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { inventory, parseIdentity, readIdentity } from './build-identity.mjs';
+import { inventory, parseIdentity, readIdentity, removeFinderMetadata } from './build-identity.mjs';
 import { compareUpgrade, inspectApk, inspectInstalled, parseApkIdentity, parseArgs } from './check-android-upgrade.mjs';
 
 const digest = 'ab'.repeat(32);
@@ -77,4 +77,24 @@ test('artifact inventory is relative, deterministic, hashed and refuses symbolic
     await symlink('/etc/passwd', path.join(temp, 'link'));
     await assert.rejects(inventory(temp), /symbolic link/);
   }
+});
+
+test('Mac packaging removes Finder metadata without following directory links', async (t) => {
+  const temp = await mkdtemp(path.join(os.tmpdir(), 'dskcpy-finder-metadata-'));
+  t.after(() => rm(temp, { recursive: true, force: true }));
+  const output = path.join(temp, 'output'), dependency = path.join(output, 'node_modules', 'fixture');
+  const outside = path.join(temp, 'outside');
+  await mkdir(dependency, { recursive: true });
+  await mkdir(outside);
+  await writeFile(path.join(output, '.DS_Store'), 'root metadata');
+  await writeFile(path.join(dependency, '.DS_Store'), 'nested metadata');
+  await writeFile(path.join(outside, '.DS_Store'), 'outside metadata');
+  await writeFile(path.join(dependency, '.DS_Store.expected'), 'ordinary payload');
+  if (process.platform !== 'win32') await symlink(outside, path.join(output, 'external'));
+  await removeFinderMetadata(output);
+  for (const directory of [output, dependency]) {
+    await assert.rejects(readFile(path.join(directory, '.DS_Store')), { code: 'ENOENT' });
+  }
+  assert.equal(await readFile(path.join(outside, '.DS_Store'), 'utf8'), 'outside metadata');
+  assert.equal(await readFile(path.join(dependency, '.DS_Store.expected'), 'utf8'), 'ordinary payload');
 });

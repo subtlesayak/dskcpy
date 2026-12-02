@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { readFile, readdir, lstat } from 'node:fs/promises';
+import { readFile, readdir, lstat, unlink } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -29,6 +29,16 @@ export async function readIdentity(root = repository) {
 
 export async function hashFile(file) {
   return createHash('sha256').update(await readFile(file)).digest('hex');
+}
+
+// Clean only generated package trees. Finder writes this file even inside
+// dependency folders. Leave source files and directory symlinks alone.
+export async function removeFinderMetadata(root) {
+  for (const entry of await readdir(root, { withFileTypes: true })) {
+    const file = path.join(root, entry.name);
+    if (entry.isDirectory()) await removeFinderMetadata(file);
+    else if (entry.name === '.DS_Store') await unlink(file);
+  }
 }
 
 // A self-contained tree inventory: no absolute paths, links, timestamps or
