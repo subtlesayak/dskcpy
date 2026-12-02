@@ -1,3 +1,16 @@
+export function preferredBrowserMediaMode(platform) {
+  const webCodecs = 'VideoDecoder' in platform && 'EncodedVideoChunk' in platform;
+  if (!('RTCPeerConnection' in platform)) return webCodecs ? 'webcodecs' : null;
+  let codecs;
+  try {
+    codecs = platform.RTCRtpReceiver?.getCapabilities?.('video')?.codecs;
+  } catch {
+    // Keep native negotiation available when the browser cannot report capabilities.
+  }
+  if (!Array.isArray(codecs) || codecs.some(codec => /^video\/h264$/i.test(codec?.mimeType))) return 'webrtc';
+  return webCodecs ? 'webcodecs' : null;
+}
+
 // Browser-native decoding/playback: no WebCodecs or app installation needed.
 export function createRtcReceiver({ element, signal, onPlaying, onError, onFailure = onError }) {
   let pc, closed = false, generation = 0, gatheringTimer, cancelGather, playing;

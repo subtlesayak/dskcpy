@@ -16,6 +16,7 @@ import { createWindowChooser } from '../receiver/window-chooser.mjs';
 import { createVideoPreference } from '../receiver/video-preference.mjs';
 import { createPresentationUI } from '../receiver/presentation.mjs';
 import { createBrowserKeyboard, keyboardUsage, keyboardModifiers, keyPacket } from '../receiver/keyboard.mjs';
+import { preferredBrowserMediaMode } from '../receiver/rtc.mjs';
 import { validBrowserInput } from './browser-protocol.mjs';
 
 const source = (await readFile(new URL('../receiver/receiver.mjs', import.meta.url), 'utf8')).replace(/^import .*;\r?\n/gm, '');
@@ -23,7 +24,7 @@ const parameters = new Uint8Array([0, 0, 1, 0x67, 0x64, 0, 0x28, 0, 0, 1, 0x68, 
 
 // Deterministic lifecycle tests against the actual receiver script. These model
 // delayed browser callbacks; rendered/device QA is separate from this harness.
-function receiver(t, { portrait = false, lockFails = false, webRtc = false, webCodecs = true, qrKey = '', keyboard = false, pointerButtons = false, viewOnly = false, visualHeight = 0, webAudio = false, textFocus = false, keyboardStatus = false, clipboard = false, clipboardAPI = undefined, virtualKeyboard = null, now = () => Date.now(), resumable = false, mediaFallback = false, adaptiveVideo = false, windowSwitch = false, windowAudio = false, touchScrollSpeed = 1, scrollStorage = undefined, rtcOffer = async () => {} } = {}) {
+function receiver(t, { portrait = false, lockFails = false, webRtc = false, rtcVideoCodecs, webCodecs = true, qrKey = '', keyboard = false, pointerButtons = false, viewOnly = false, visualHeight = 0, webAudio = false, textFocus = false, keyboardStatus = false, clipboard = false, clipboardAPI = undefined, virtualKeyboard = null, now = () => Date.now(), resumable = false, mediaFallback = false, adaptiveVideo = false, windowSwitch = false, windowAudio = false, touchScrollSpeed = 1, scrollStorage = undefined, rtcOffer = async () => {} } = {}) {
   const timers = new Set(), sockets = [], decoders = [], orientation = [], rtcReceivers = [];
   let resize;
   const animationFrames = [];
@@ -114,6 +115,10 @@ function receiver(t, { portrait = false, lockFails = false, webRtc = false, webC
   if (visualHeight) { window.visualViewport = new Target(); window.visualViewport.height = visualHeight; }
   if (webCodecs) { window.VideoDecoder = Decoder; window.EncodedVideoChunk = true; }
   if (webRtc) window.RTCPeerConnection = true;
+  if (rtcVideoCodecs) window.RTCRtpReceiver = { getCapabilities(kind) {
+    assert.equal(kind, 'video');
+    return { codecs: rtcVideoCodecs.map(mimeType => ({ mimeType })) };
+  } };
   window.history = { replaceState(_state, _title, url) { locationState.hash = ''; historyChanges.push(url); } };
   const context = vm.createContext({ ...protocol,
     createWindowChooser, createVideoPreference, createPresentationUI,
@@ -124,6 +129,7 @@ function receiver(t, { portrait = false, lockFails = false, webRtc = false, webC
       fetch: (...args) => context.fetch(...args),
       setTimeout: (fn, ms) => { const timer = setTimeout(fn, ms); timers.add(timer); return timer; }, clearTimeout }),
     createVideoReceiver: (options) => createVideoReceiver({ ...options, Decoder }),
+    preferredBrowserMediaMode,
     createRtcReceiver: options => { const value = { ...options, closed: false, offer: async description => rtcOffer(description), close() { this.closed = true; } }; rtcReceivers.push(value); return value; },
     navigator: { virtualKeyboard, clipboard: clipboardAPI }, window, document, WebSocket: Socket, VideoDecoder: Decoder, AudioDecoder: SoundDecoder, AudioContext,
     EncodedAudioChunk: class { constructor(value) { Object.assign(this, value); } },
@@ -144,7 +150,7 @@ function receiver(t, { portrait = false, lockFails = false, webRtc = false, webC
   t.after(() => { for (const timer of timers) clearTimeout(timer); });
   if (!qrKey) { $('session-key').value = 'x'.repeat(32); $('join-form').emit('submit'); }
   const socket = sockets[0]; socket.emit('open');
-  socket.emit('message', { data: JSON.stringify({ type: 'authenticated', keyboard, pointerButtons, viewOnly, textFocus, keyboardStatus, clipboard, mediaFallback, adaptiveVideo, windowSwitch, windowAudio, mediaMode: webRtc ? 'webrtc' : 'webcodecs' }) });
+  socket.emit('message', { data: JSON.stringify({ type: 'authenticated', keyboard, pointerButtons, viewOnly, textFocus, keyboardStatus, clipboard, mediaFallback, adaptiveVideo, windowSwitch, windowAudio, mediaMode: socket.url.endsWith('/webrtc') ? 'webrtc' : 'webcodecs' }) });
   const header = new ArrayBuffer(16), view = new DataView(header);
   view.setUint32(0, 0x53524431); view.setUint32(4, 1); view.setUint32(8, 640); view.setUint32(12, 480);
   socket.emit('message', { data: header });
@@ -157,6 +163,23 @@ function receiver(t, { portrait = false, lockFails = false, webRtc = false, webC
   return { context, $, document, window, socket, sockets, locationState, decoders, rtcReceivers, media, orientation, historyChanges, cssVariables, soundDecoders, audioSources, audioContexts,
     notifyResize: () => resize(), flushResize, animationFrames, reflow: () => { resize(); flushResize(); } };
 }
+
+test('browser uses WebCodecs directly when WebRTC reports no H.264', t => {
+  const h = receiver(t, { webRtc: true, rtcVideoCodecs: ['video/VP8', 'video/VP9', 'video/AV1'] });
+  assert.equal(h.socket.url, 'wss://receiver.test/stream');
+  assert.equal(h.socket.protocols.length, 0);
+});
+
+test('native H.264 stays preferred and unknown capabilities still allow negotiation', () => {
+  const platform = { RTCPeerConnection: true, VideoDecoder: true, EncodedVideoChunk: true,
+    RTCRtpReceiver: { getCapabilities: () => ({ codecs: [{ mimeType: 'video/h264' }] }) } };
+  assert.equal(preferredBrowserMediaMode(platform), 'webrtc');
+  platform.RTCRtpReceiver.getCapabilities = () => { throw new Error('Unavailable'); };
+  assert.equal(preferredBrowserMediaMode(platform), 'webrtc');
+  platform.RTCRtpReceiver.getCapabilities = () => ({ codecs: [] });
+  delete platform.EncodedVideoChunk;
+  assert.equal(preferredBrowserMediaMode(platform), null);
+});
 
 test('power action requires confirmation; Cancel keeps the stream and Accept stops it', t => {
   const h = receiver(t, { keyboard: true }); let prompts = 0;
