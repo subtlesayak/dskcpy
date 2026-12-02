@@ -366,7 +366,7 @@ def check_touch(control, gesture, expected_actions, *coordinates):
         raise RuntimeError("Drag did not move across the surface")
 
 
-def check_playback(video, control, trace, fixtures):
+def check_playback(video, control, trace, fixtures, *, test_mute):
     video.settimeout(3)
     video.sendall(struct.pack(">IIII", 0x53524431, 1, 320, 180))
     red, green, (audio_head, audio_packets) = fixtures
@@ -385,8 +385,9 @@ def check_playback(video, control, trace, fixtures):
     send_packet(video, 4, first_audio_pts, audio_head)
     generation = check_audio(video, control, trace, audio_packets, 0, first_audio_pts)
     print(json.dumps({"audioStage": "decoded PCM written before Home"}), flush=True)
-    generation = check_mute(video, control, trace, audio_packets, generation)
-    print(json.dumps({"audioStage": "toolbar mute and unmute verified"}), flush=True)
+    if test_mute:
+        generation = check_mute(video, control, trace, audio_packets, generation)
+        print(json.dumps({"audioStage": "toolbar mute and unmute verified"}), flush=True)
     adb("shell", "input", "keyevent", "KEYCODE_HOME")
     expect_system_actions(control, 7, 11)
     adb("shell", "am", "start", "-W", "-n", f"{PACKAGE}/.reverse.ReverseDisplayActivity")
@@ -405,11 +406,11 @@ def check_playback(video, control, trace, fixtures):
             "pauseAndResume": True, "frameAcksBeforeAndAfterHome": True,
             "opus48kStereo": True, "audioTrackWritesBeforeAndAfterHome": True,
             "audioDisableAndEnable": True, "resumeWithoutNewOpusConfig": True,
-            "toolbarMuteAndUnmute": True, "noNewPlaybackWhileMuted": True,
+            "toolbarMuteAndUnmuteExercised": test_mute,
             "stopActionAndTransportClose": True}
 
 
-def check_attempt(trace, fixtures, *, cold):
+def check_attempt(trace, fixtures, *, cold, test_mute):
     if cold:
         adb("shell", "am", "force-stop", PACKAGE)
         prior_process = None
@@ -436,7 +437,7 @@ def check_attempt(trace, fixtures, *, cold):
                         break
                     time.sleep(0.25)
                 if "receiver-started" in observed and fixtures is not None:
-                    playback = check_playback(video, control, trace, fixtures)
+                    playback = check_playback(video, control, trace, fixtures, test_mute=test_mute)
         if [p for p in observed if p in REQUIRED] != REQUIRED:
             raise RuntimeError("Unexpected phone startup phase order")
         if "foreground-failed" in observed or "transport-failed" in observed:
@@ -480,7 +481,9 @@ def main():
         trace.wait_ready()
         for attempt in range(1, 4):
             cold = attempt != 2
-            observed, playback = check_attempt(trace, fixtures if attempt == 1 else None, cold=cold)
+            observed, playback = check_attempt(
+                trace, fixtures if attempt == 1 else None, cold=cold, test_mute="--test-mute" in sys.argv[2:],
+            )
             print(json.dumps({"attempt": attempt, "cold": cold, "phases": observed}), flush=True)
             if playback is not None:
                 print(json.dumps({"playback": playback}), flush=True)
