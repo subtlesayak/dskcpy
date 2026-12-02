@@ -33,6 +33,7 @@ async function proxyHost(tls, hostname, filename) {
   let broker, captures = 0, offline = false, directoryUnavailable = false, dropNextBootstrap = false, droppedBootstraps = 0, alternateProof;
   const natives = new Set(), sockets = new Set();
   let dropNextApprovalPoll = false, droppedApprovalPolls = 0;
+  let dropNextRequestReply = false, droppedRequestReplies = 0;
   let directoryUpdate;
   const updatedCss = Buffer.concat([await readFile(new URL('../../gui/receiver/receiver.css', import.meta.url)),
     Buffer.from('\n/* verified directory update fixture */\n')]);
@@ -61,6 +62,13 @@ async function proxyHost(tls, hostname, filename) {
     }
     const update = req.url === '/computers/computers-sw.mjs' && directoryUpdate;
     const upstream = http.request(requestOptions(req), async response => {
+      if (dropNextRequestReply && req.method === 'POST' && req.url === '/stream/trusted/connect' && response.statusCode === 202) {
+        dropNextRequestReply = false;
+        droppedRequestReplies++;
+        response.resume();
+        req.socket.destroy();
+        return;
+      }
       if (!update || response.statusCode !== 200) {
         res.writeHead(response.statusCode, response.headers); response.pipe(res);
         return;
@@ -116,6 +124,8 @@ async function proxyHost(tls, hostname, filename) {
     get droppedBootstraps() { return droppedBootstraps; },
     dropApprovalPoll() { dropNextApprovalPoll = true; },
     get droppedApprovalPolls() { return droppedApprovalPolls; },
+    dropRequestReply() { dropNextRequestReply = true; },
+    get droppedRequestReplies() { return droppedRequestReplies; },
     setDirectoryUnavailable(value) { directoryUnavailable = value; },
     updateDirectory(value) { directoryUpdate = value; },
     setOffline(value) { offline = value; if (value) for (const socket of sockets) socket.destroy(); },
@@ -279,7 +289,9 @@ try {
   await directory.evaluate(data => localStorage.setItem('dskcpy.paired-computers.v1', data), savedEntries);
   await directory.reload();
 
+  a.dropRequestReply();
   let receiver = await select(directory, nameA);
+  assert.equal(a.droppedRequestReplies, 1);
   assert.equal(a.captures, 1); assert.equal(b.captures, 1);
   assert.deepEqual(a.broker.trustedStatus().streamRequest.permissions, ['view', 'audio', 'control']);
   await button(directory, 'Cancel request').click();

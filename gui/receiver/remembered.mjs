@@ -3,6 +3,7 @@ const validIdentity = identity => /^[a-f0-9]{64}$/.test(identity?.fingerprint ||
   && /^[A-Za-z0-9_-]{122}$/.test(identity?.publicKey || '');
 const validName = name => typeof name === 'string' && name.length > 0 && name.length <= 60
   && !/[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/u.test(name);
+const transientRequestFailure = error => error instanceof TypeError || error.name === 'TimeoutError' || error.status >= 500;
 
 export function rememberedBrowser({ connectApproved, document = globalThis.document, location = globalThis.location,
   fetch = globalThis.fetch, setTimeout = globalThis.setTimeout, clearTimeout = globalThis.clearTimeout,
@@ -136,7 +137,7 @@ export function rememberedBrowser({ connectApproved, document = globalThis.docum
   }
   async function cancelConnection(attempt) {
     attempt.cancelled = true;
-    if (!attempt.id) return true;
+    if (!attempt.id) return !attempt.initialReplyLost;
     // A second caller must await the same acknowledgement, not report success
     // merely because the first cancellation has been sent.
     attempt.cancelPromise ||= cancelPendingRequest(attempt.id);
@@ -166,7 +167,20 @@ export function rememberedBrowser({ connectApproved, document = globalThis.docum
     $('remembered-cancel').hidden = false;
     feedback.textContent = 'Sending connection request…';
     try {
-      const pending = await request('trusted/connect', { action: 'request' });
+      let pending;
+      try { pending = await request('trusted/connect', { action: 'request' }); }
+      catch (error) {
+        if (!transientRequestFailure(error)) throw error;
+        attempt.initialReplyLost = true;
+        // Look up the request that may already exist. Never resubmit Connect.
+        const existing = await request('remember/status');
+        if (existing.status !== 'approved' || existing.streamApproval !== true || existing.paused
+            || (pairingId && existing.pairingId !== pairingId)
+            || (computer && (existing.hostIdentity?.fingerprint !== computer.fingerprint
+              || existing.hostIdentity?.publicKey !== computer.publicKey))
+            || !/^[a-f0-9]{32}$/.test(existing.requestId || '') || !Number.isSafeInteger(existing.requestExpiresInMs)) throw error;
+        pending = { id: existing.requestId, expiresInMs: existing.requestExpiresInMs };
+      }
       const remaining = pending.expiresInMs;
       const hasWindow = remaining !== undefined;
       if (!/^[a-f0-9]{32}$/.test(pending.id || '') || (!hasWindow && !Number.isSafeInteger(pending.expiresAt))
@@ -186,8 +200,7 @@ export function rememberedBrowser({ connectApproved, document = globalThis.docum
           result = await request('trusted/status', { id: attempt.id }, pollTimeout);
         } catch (error) {
           if (attempt.cancelled || performance.now() >= deadline) break;
-          const transient = error instanceof TypeError || error.name === 'TimeoutError' || error.status >= 500;
-          if (retriedPoll || !transient) throw error;
+          if (retriedPoll || !transientRequestFailure(error)) throw error;
           retriedPoll = true;
           await new Promise(resolve => setTimeout(resolve, Math.min(1000, Math.max(0, deadline - performance.now()))));
           continue;

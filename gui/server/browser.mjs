@@ -153,6 +153,7 @@ export function createBrowserReceiver({ configuredPort = 27180, origin,
     && ['pending', 'allowed', 'claiming', 'issued'].includes(request.status)
     && !revoking.has(request.device.id)
     && trustedDevices?.allowed(request.device.id, request.device.digest);
+  const remainingRequestTime = request => Math.max(0, Math.min(connectionRequestMs, request.expiresAt - Date.now()));
   function trustedStatus() {
     const request = connectionRequest;
     return { ...(trustedDevices?.snapshot() || { available: false, paused: true, devices: [] }),
@@ -221,12 +222,12 @@ export function createBrowserReceiver({ configuredPort = 27180, origin,
         const device = trustedDevices.find(token, remoteOrigin, true);
         const hostIdentity = device && await trustedDevices.ensureIdentity();
         const busy = device && Boolean(trustedConnecting || invitation || session || (requestOpen() && connectionRequest.device.id !== device.id));
-        // Only the paired browser that owns this pending request may recover
-        // its id after a tab reload. This identifier grants no stream access.
+        // Only the owning browser may recover the existing request and its remaining time.
         const ownRequest = device && requestOpen() && connectionRequest.device.id === device.id
           && connectionRequest.device.digest === device.digest;
         json(200, { status: pending ? 'pending' : device ? 'approved' : 'unavailable', paused: trustedDevices.snapshot().paused,
           streamApproval: true, requestId: ownRequest ? connectionRequest.id : null,
+          ...(ownRequest && { requestExpiresInMs: remainingRequestTime(connectionRequest) }),
           ...(device && { hostIdentity, pairingId: device.id, busy }) }); return;
       }
       if (req.url === '/stream/trusted/forget') {
@@ -247,7 +248,7 @@ export function createBrowserReceiver({ configuredPort = 27180, origin,
           onChange();
         }
         const { id, status, expiresAt } = connectionRequest;
-        const expiresInMs = Math.max(0, Math.min(connectionRequestMs, expiresAt - Date.now()));
+        const expiresInMs = remainingRequestTime(connectionRequest);
         json(202, { id, status, expiresAt, expiresInMs }); return;
       }
       const request = connectionRequest;

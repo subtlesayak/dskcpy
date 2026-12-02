@@ -325,8 +325,13 @@ test('simultaneous paired browsers cannot claim or cancel another browser’s re
   await f.store.approve({ id: 'a'.repeat(32), name: 'Second browser', origin, digest: deviceDigest(secondToken), profile: policy.rememberProfile });
   const first = await f.post('trusted/connect', cookie, { action: 'request' });
   assert.equal(first.status, 202);
-  assert.equal((await f.post('remember/status', cookie)).body.requestId, first.body.id);
-  assert.equal((await f.post('remember/status', secondCookie)).body.requestId, null);
+  const owned = (await f.post('remember/status', cookie)).body;
+  assert.equal(owned.requestId, first.body.id);
+  assert.ok(Number.isSafeInteger(owned.requestExpiresInMs) && owned.requestExpiresInMs > 0);
+  assert.ok(owned.requestExpiresInMs <= first.body.expiresInMs);
+  const competing = (await f.post('remember/status', secondCookie)).body;
+  assert.equal(competing.requestId, null);
+  assert.equal(competing.requestExpiresInMs, undefined);
   assert.equal((await f.post('trusted/connect', secondCookie, { action: 'request' })).status, 409);
   assert.equal((await f.post('trusted/status', secondCookie, { id: first.body.id })).body.status, 'expired');
   assert.equal((await f.post('trusted/cancel', secondCookie, { id: first.body.id })).body.status, 'expired');
