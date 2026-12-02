@@ -580,7 +580,8 @@ public final class ReverseDisplayActivity extends AppCompatActivity
         touch.setOnCheckedChangeListener((button, enabled) -> { if (session != null) session.setTouchEnabled(enabled); });
         panel.addView(touch, new LinearLayout.LayoutParams(-1, -2));
         TextView help = createInfoText("These choices are saved on this phone. The live toolbar can change them during a session.\n\n"
-                + "Volume − / + controls the computer. Hold to repeat. Phone audio mute only silences this receiver; use the phone's volume keys for its speaker level. Mac audio forwarding is not yet available.\n\n"
+                + "Volume − / + changes the computer's volume. Hold to repeat. Use your phone's volume keys for its speaker level.\n\n"
+                + "Your phone plays desktop audio when the computer shares it. The phone's mute button silences playback here without changing the computer's volume. If audio is unavailable, check that the computer is sharing audio and that macOS has allowed screen and system audio recording.\n\n"
                 + "Leaving the app pauses video and audio. Return to resume, or use Stop session to disconnect.\n\n"
                 + "Privacy: session keys are temporary and never saved. Desktop audio is mirrored, not recorded. No microphone access is requested.",
                 14, Color.LTGRAY, Typeface.NORMAL);
@@ -917,7 +918,7 @@ public final class ReverseDisplayActivity extends AppCompatActivity
             if (session == null) return;
             session.setAudioEnabled(!session.audioEnabled());
             updateAudioButton();
-            Toast.makeText(this, session.audioEnabled() ? "Phone audio enabled" : "Phone audio muted", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, session.audioEnabled() ? "Phone audio unmuted" : "Phone audio muted", Toast.LENGTH_SHORT).show();
         });
         controlBar.addView(audioButton);
         updateAudioButton();
@@ -1100,6 +1101,9 @@ public final class ReverseDisplayActivity extends AppCompatActivity
         dismissControlHint();
         String explanation = control == moreControlsButton && moreControlsVisible
                 ? "Hide extra desktop controls" : String.valueOf(control.getContentDescription());
+        if (control == audioButton && session != null && session.audioEnabled()) {
+            explanation = session.audioStatus();
+        }
         if (control instanceof RepeatMaterialButton) explanation += " · Keep holding to repeat";
         controlHintToast = Toast.makeText(this, explanation, Toast.LENGTH_SHORT);
         controlHintToast.show();
@@ -1108,15 +1112,16 @@ public final class ReverseDisplayActivity extends AppCompatActivity
     private void updateAudioButton() {
         if (audioButton == null || session == null) return;
         boolean enabled = session.audioEnabled();
-        boolean unavailable = session.audioStatus().contains("unavailable") || session.audioStatus().contains("another app");
+        String status = session.audioStatus();
+        boolean unavailable = status.contains("unavailable") || status.contains("another app");
         audioButton.setSelected(enabled);
         ((MaterialButton) audioButton).setIconResource(enabled ? (unavailable ? R.drawable.ic_warning : R.drawable.ic_phone_audio) : R.drawable.ic_phone_audio_off);
         ((MaterialButton) audioButton).setIconTint(ColorStateList.valueOf(!enabled ? Color.rgb(255, 180, 171)
                 : unavailable ? Color.rgb(246, 190, 80) : Color.rgb(137, 209, 229)));
-        ViewCompat.setStateDescription(audioButton, enabled ? session.audioStatus() : "Muted");
+        ViewCompat.setStateDescription(audioButton, enabled ? status : "Muted");
         audioButton.setContentDescription(enabled ? "Mute phone audio" : "Enable phone audio");
         if (Build.VERSION.SDK_INT >= 26) audioButton.setTooltipText(
-                unavailable ? session.audioStatus() : audioButton.getContentDescription());
+                enabled ? status : audioButton.getContentDescription());
     }
 
     private void updateTouchButton() {
