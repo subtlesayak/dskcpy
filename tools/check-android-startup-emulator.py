@@ -271,6 +271,17 @@ def expect_control(control, kind, match):
     raise RuntimeError("Expected emulator control message did not arrive")
 
 
+def expect_system_actions(control, *actions):
+    pending = set(actions)
+
+    def both_arrived(payload):
+        pending.discard(payload[0])
+        return not pending
+
+    # The sender can prioritize video lifecycle messages ahead of audio toggles.
+    expect_control(control, 5, both_arrived)
+
+
 def check_touch(control, gesture, expected_actions, *coordinates):
     adb("shell", "input", gesture, *(str(value) for value in coordinates))
     touches = [
@@ -307,11 +318,9 @@ def check_playback(video, control, trace, fixtures):
     generation = check_audio(video, control, trace, audio_packets, 0, first_audio_pts)
     print(json.dumps({"audioStage": "decoded PCM written before Home"}), flush=True)
     adb("shell", "input", "keyevent", "KEYCODE_HOME")
-    expect_control(control, 5, lambda payload: payload == b"\x0b")
-    expect_control(control, 5, lambda payload: payload == b"\x07")
+    expect_system_actions(control, 7, 11)
     adb("shell", "am", "start", "-W", "-n", f"{PACKAGE}/.reverse.ReverseDisplayActivity")
-    expect_control(control, 5, lambda payload: payload == b"\x0a")
-    expect_control(control, 5, lambda payload: payload == b"\x08")
+    expect_system_actions(control, 8, 10)
     after = wait_for_color(video, *green, 1, pts)
     expect_control(control, 4, lambda payload: pts < int.from_bytes(payload, "big") <= after)
     check_audio(video, control, trace, audio_packets, generation, 2_000_000)
