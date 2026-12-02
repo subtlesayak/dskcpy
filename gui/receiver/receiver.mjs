@@ -11,7 +11,7 @@ import { createVideoReceiver } from './video.mjs';
 import { createVideoFeedback } from './video-feedback.mjs';
 import { createWindowChooser } from './window-chooser.mjs';
 import { createVideoPreference } from './video-preference.mjs';
-import { createBrowserKeyboard, keyboardUsage, keyPacket } from './keyboard.mjs';
+import { createBrowserKeyboard, keyboardUsage, keyboardModifiers, keyPacket } from './keyboard.mjs';
 import { createPresentationUI } from './presentation.mjs';
 
 const $ = (id) => document.getElementById(id);
@@ -178,6 +178,7 @@ try {
   const saved = Number(window.localStorage?.getItem(scrollSpeedKey));
   if (scrollSpeedControl && validScrollSpeed(saved)) touchScrollGain = saved;
 } catch { /* Storage may be unavailable; finger scrolling still works. */ }
+const wheelScroll = createTouchScroll();
 const directFingerScroll = createTouchScroll({ gain: () => touchScrollGain });
 function paintScrollSpeed() {
   if (!scrollSpeedControl) return;
@@ -235,8 +236,8 @@ function paintTrackpad() {
   $('secondary-click').disabled = !canSendPointer();
   $('trackpad-help').hidden = !trackpadMode || keyboardOpen || !!openControlTray;
   document.body.classList.toggle('trackpad-help-only', trackpadMode && !keyboardOpen && !openControlTray);
-  canvas.tabIndex = trackpadMode ? 0 : -1;
-  canvas.setAttribute('aria-label', trackpadMode ? 'Remote trackpad. Arrow keys move the pointer. Enter or Space clicks. Page Up and Page Down scroll.' : 'Streamed desktop. Touch to control when input is enabled.');
+  canvas.tabIndex = trackpadMode || canSendKeys() ? 0 : -1;
+  canvas.setAttribute('aria-label', trackpadMode ? 'Remote trackpad. Arrow keys move the pointer. Enter or Space clicks. Page Up and Page Down scroll.' : 'Streamed desktop. Focus the picture to type or use the mouse when control is enabled.');
   if (trackpadMode) canvas.setAttribute('aria-describedby', 'trackpad-help'); else canvas.removeAttribute('aria-describedby');
   const label = trackpadMode ? trackpad.dragging ? 'Release drag' : 'Start drag' : selectDrag ? 'Select and drag' : 'Scroll gestures';
   setRailLabel('drag-mode', label); $('drag-mode').setAttribute('aria-pressed', String(trackpadMode ? trackpad.dragging : selectDrag));
@@ -332,6 +333,27 @@ const keyboardInput = createBrowserKeyboard({ field: $('keyboard-input'), send,
 function canSendKeys() {
   return !presentationRole && !mediaSwitching && !viewNavigationActive() && !keyboardBlocked && keyboardSupported && authenticated && header && !paused && !document.hidden && touchEnabled && !viewOnly && ws?.readyState === WebSocket.OPEN;
 }
+const surfaceKeys = new Map();
+function releaseSurfaceKeys() {
+  if (surfaceKeys.size) send(keyPacket(2));
+  surfaceKeys.clear();
+}
+canvas.addEventListener('blur', releaseSurfaceKeys);
+canvas.addEventListener('keydown', event => {
+  if (trackpadMode || keyboardOpen || !canSendKeys() || event.isComposing
+      || ['Tab', 'Escape', 'Process'].includes(event.key) || event.getModifierState?.('AltGraph')) return;
+  const usage = keyboardUsage(event.code);
+  if (!usage) return;
+  event.preventDefault();
+  if (send(keyPacket(0, usage, keyboardModifiers(event)))) surfaceKeys.set(event.code, usage);
+});
+canvas.addEventListener('keyup', event => {
+  const usage = surfaceKeys.get(event.code);
+  if (!usage) return;
+  event.preventDefault();
+  surfaceKeys.delete(event.code);
+  send(keyPacket(1, usage, keyboardModifiers(event)));
+});
 const clipboardTools = $('clipboard-tools') ? createBrowserClipboard({ section: $('clipboard-tools'), field: $('clipboard-text'), toggle: $('clipboard-enable'), status: $('clipboard-status'),
   buttons: { read: $('clipboard-read-host'), copyLocal: $('clipboard-copy-local'), readLocal: $('clipboard-read-local'), copyHost: $('clipboard-copy-host'), pasteHost: $('clipboard-paste-host') },
   canUse: canSendKeys, send, control: value => { if (!authenticated || ws?.readyState !== WebSocket.OPEN) return false; ws.send(value); return true; }, localClipboard: navigator.clipboard,
@@ -466,6 +488,8 @@ function audioUnavailable() {
   $('error').textContent = 'Opus audio is unavailable in this browser. Video can continue.';
 }
 function releaseTouches(includeKeyboard = true) {
+  releaseSurfaceKeys();
+  wheelScroll.reset();
   directFingerScroll.reset();
   desktopView.cancel();
   trackpad.release();
@@ -1058,6 +1082,7 @@ canvas.addEventListener('pointerdown', (event) => {
   if (!canSendPointer() || pointers.size >= 10 || event.button !== 0) return;
   flushPointerMove();
   event.preventDefault();
+  if (event.pointerType === 'mouse' && !keyboardOpen && canSendKeys()) canvas.focus({ preventScroll: true });
   const used = new Set([...pointers.values()].map((p) => p.id));
   let id = 0; while (used.has(id)) id++;
   const p = { ...point(event), id, clientX: event.clientX, clientY: event.clientY, touch: event.pointerType === 'touch', sent: false };
@@ -1133,16 +1158,15 @@ function touchCenter() {
   return center;
 }
 canvas.addEventListener('wheel', (event) => {
-  if (trackpadMode) {
-    if (!canSendPointer()) return;
-    event.preventDefault(); const scale = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? canvas.clientHeight : 1;
-    trackpad.scroll(event.deltaX * scale, event.deltaY * scale); return;
-  }
   if (!canSendPointer()) return;
   event.preventDefault();
+  const scale = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? canvas.clientHeight : 1;
+  const delta = wheelScroll.move(event.deltaX * scale, event.deltaY * scale);
+  if (!delta) return;
+  if (trackpadMode) { trackpad.scroll(delta.dx, delta.dy); return; }
   flushPointerMove();
-  const p = point(event), scale = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? canvas.clientHeight : 1;
-  send(scrollPacket(p.x, p.y, canvas.width, canvas.height, event.deltaX * scale, event.deltaY * scale));
+  const { x, y } = point(event);
+  send(scrollPacket(x, y, canvas.width, canvas.height, delta.dx, delta.dy));
 }, { passive: false });
 canvas.addEventListener('contextmenu', (event) => { if (touchEnabled && !paused) event.preventDefault(); });
 $('drag-mode').addEventListener('click', () => {
