@@ -130,6 +130,10 @@ def main():
     adb("install", "-r", previous, timeout=90, expected_failure="INSTALL_FAILED_VERSION_DOWNGRADE")
     if package_version() != 50004:
         raise RuntimeError("Package version changed after rejected downgrade")
+    print(json.dumps({"stage": "Android rejected the downgrade", "versionCode": 50004}), flush=True)
+    # Re-enter Settings from a fresh Activity. Its already-selected navigation
+    # item may no longer be reported as clickable after the failed install.
+    adb("shell", "am", "force-stop", PACKAGE)
     open_settings()
     assert_disabled()
     print(json.dumps({"outcome": "passed", "freshInstall": 50003, "inPlaceUpdate": 50004,
