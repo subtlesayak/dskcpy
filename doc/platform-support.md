@@ -11,6 +11,7 @@ and a private route to the host.
 | --- | --- |
 | [2 December preview](https://github.com/subtlesayak/dskcpy/releases/tag/v0.1.0-preview.20261202), tag source `31f751ac`, Android `50004` | Eight hosted jobs passed on the release tree. Apple silicon, Intel Mac, Windows x64 and the Android APK have published checksums and build receipts. The desktop apps lack production signing, and the Mac apps are unnotarized. |
 | [2 December local Mac input test](testing/mac/README.md#2-december-laptop-input), base `d3ba64c3` with two receiver files updated | On a physical laptop, direct typing and two-finger scrolling worked after reconnecting to the test Mac. |
+| [Development installer checks](https://github.com/subtlesayak/dskcpy/actions/runs/46837580535/attempts/2), CI source `bc9aa72e`, merged in [PR #73](https://github.com/subtlesayak/dskcpy/pull/73) | Native CI compiled the unsigned Windows x64 installer and verified the Intel and Apple-silicon disk images. Physical installation, upgrade, rollback and permission retention remain open. |
 | [21 November preview](https://github.com/subtlesayak/dskcpy/releases/tag/v0.1.0-preview.20261121), source `ed8d33ef`, Android `50003` | Eight hosted jobs passed. Published as a development preview. |
 
 Check the [project status](project-status.md) for exact source and verification
