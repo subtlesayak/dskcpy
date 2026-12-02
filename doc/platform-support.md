@@ -10,12 +10,36 @@ and a private route to the host.
 | Build | Evidence |
 | --- | --- |
 | [2 December preview](https://github.com/subtlesayak/dskcpy/releases/tag/v0.1.0-preview.20261202), tag source `31f751ac`, Android `50004` | Eight hosted jobs passed on the release tree. Apple silicon, Intel Mac, Windows x64 and the Android APK have published checksums and build receipts. The desktop apps lack production signing, and the Mac apps are unnotarized. |
+| [2 December merged source](https://github.com/subtlesayak/dskcpy/commit/6014a6b4006a02061420ee16ee09dbb17496a682), `6014a6b4` | Adds Host quality presets and live receiver frame-rate and bitrate controls after the preview. See the [test run for this revision](https://github.com/subtlesayak/dskcpy/actions/runs/46892322349). |
 | [2 December local Mac input test](testing/mac/README.md#2-december-laptop-input), base `d3ba64c3` with two receiver files updated | On a physical laptop, direct typing and two-finger scrolling worked after reconnecting to the test Mac. |
 | [Development installer checks](https://github.com/subtlesayak/dskcpy/actions/runs/46837580535/attempts/2), CI source `bc9aa72e`, merged in [PR #73](https://github.com/subtlesayak/dskcpy/pull/73) | Native CI compiled the unsigned Windows x64 installer and verified the Intel and Apple-silicon disk images. Physical installation, upgrade, rollback and permission retention remain open. |
 | [21 November preview](https://github.com/subtlesayak/dskcpy/releases/tag/v0.1.0-preview.20261121), source `ed8d33ef`, Android `50003` | Eight hosted jobs passed. Published as a development preview. |
 
 Check the [project status](project-status.md) for exact source and verification
 details. Each physical result below applies to its recorded build and device.
+
+On merged source `6014a6b4`, headless Chromium received generated 3840×2160
+H.264 targeting 60 FPS. It decoded 168 WebRTC frames and 165 WebCodecs frames
+in separate three-second loopback samples. Both routes also passed Unicode
+input, mute, reload and Stop with a simulated native host. This records
+browser decode and session behavior. Physical capture, network performance and
+sustained 60 FPS on a 4K display still need testing.
+
+## Local combined candidate, 2 December
+
+Candidate `980c2d346bc935efa92946a6426e62f956a3ee47` is an unpublished
+integration build. Its unsigned Apple-silicon development image has SHA-256
+`1c908520138f82931b4f922f93f5513bf3b3535c641cd8ca0b2ba320c4dfb9fd`.
+The published downloads above have their own source and test results.
+
+| Area | What passed on this candidate | What still needs verification |
+| --- | --- | --- |
+| Apple-silicon packaging and startup | Native sanitizer suite, unsigned app and image checks, hidden Electron startup and IPC, and a rollback rehearsal with a synthetic pairing registry. Two images made from the same staged app had identical application inventories. Their container hashes differed because of HFS+ metadata. | Finder install and repeat launch, upgrade and rollback with real user data, permission retention, and a clean minimum-OS install. |
+| Browser pairing and recovery | Chromium and WebKit fixtures exercised fresh host approval, two-host pairing, restart and reconnect. WebKit also passed revocation, active approval expiry and recovery after a lost authentication reply. | Physical Chrome, Edge and Safari receiving with trusted certificates, direct LAN and private VPN recovery, and iPhone/iPad audio and input. |
+| Browser media | Five-minute Chromium loopback on WebRTC and WebCodecs with generated H.264 and Opus. Both routes showed continuous decode progress during sampled intervals. A same-session timing fixture detected a known audio delay on both routes. | Audible continuity and physical audio/video alignment, capture and control over USB, LAN and VPN, and high-resolution playback on actual receivers. |
+| Generated 4K playback | A generated 3840×2160 H.264 source targeting 60 FPS decoded 167 WebRTC frames and 164 WebCodecs frames in separate three-second Chromium loopback samples. | Sustained 60 FPS, readable real capture under load, and actual 4K receiver display and control. |
+| Android companion | The local candidate predates the final camera cleanup and startup diagnostics. The later [Android cleanup PR run](https://github.com/subtlesayak/dskcpy/actions/runs/46889979236) passed debug and release packaging and 118 unit tests. | Build and sign a new companion with a version code above 50004 before distribution. Verify preserved data and physical display-socket startup on USB and wireless ADB. |
+| Intel Mac and Windows | The published preview has its own hosted and physical results in the platform tables below. | Exact combined packages, installation, consented input and media, and route-loss recovery. |
 
 ## Host platforms
 
@@ -31,11 +55,11 @@ details. Each physical result below applies to its recorded build and device.
 | Receiver and route | Recorded evidence | Remaining checks |
 | --- | --- | --- |
 | Android browser over USB | An earlier Mac build (`4ec8e7fc` with receiver `1d303ab5`) passed touch, typing, five minutes of audible playback, mute, and Home/return. | Repeat on the exact candidate with Chrome or Edge, a data cable and authorized debugging. |
-| Android companion over USB or wireless ADB | Historical physical tests exercised streaming on Mac and Windows. A disposable Android 16 emulator accepted a same-key update from 50001 to 50002, retained a seeded preference and completed three cold display-socket handshakes. | Reproduce the physical startup stall and test each route separately. The 50004 APK matches the 50003 signing certificate and passed the offline upgrade check. Physical data retention from 50003 to 50004 remains open. See [upgrade checks](artifact-upgrades.md). |
+| Android companion over USB or wireless ADB | Historical physical tests exercised streaming on Mac and Windows. An [Android 16 emulator](https://github.com/subtlesayak/dskcpy/actions/runs/46881638707) retained audio and touch defaults after updating from published 50003 to 50004 and rejected a downgrade. The 50004 APK matches the 50003 signer. | Reproduce the physical startup stall, exercise USB and wireless ADB separately, and verify data retention on a physical device. See [upgrade checks](artifact-upgrades.md). |
 | Browser over local Wi-Fi or Ethernet | Trusted-HTTPS LAN pairing and network setup without ADB are in current source. | Test direct LAN media, input and network recovery. A private VPN connection over Wi-Fi is a separate route. |
 | Android Edge over a private VPN | Earlier Mac tests exercised video and touch across networks on mobile data. A later approved paired join on phone Wi-Fi resumed after Home/return. | Repeat each transport with audio, input, route loss and same-session recovery on the exact candidate. |
 | Desktop browser and installable web receiver | December Chromium and WebKit fixtures cover media, pairing, fresh host approval and same-session recovery. The December preview opens the saved-computer list offline. Live streams require a reachable host. | Verify physical installation, browser media and OS keyboard behavior across devices. |
-| Firefox on Linux | The [2 December generated-media run](https://github.com/subtlesayak/dskcpy/actions/runs/46838149594) passed H.264, Opus, input, reload and Stop using the H.264 selection change under review. Firefox 159 chose WebCodecs on its first connection. | Test a physical Firefox receiver, audible playback and private network recovery on the final candidate. |
+| Firefox on Linux | The [2 December generated-media run](https://github.com/subtlesayak/dskcpy/actions/runs/46886866203) passed H.264, Opus, input, reload and Stop. Firefox 159 chose WebCodecs on its first connection. The H.264 selection and Firefox coverage merged in [PR #76](https://github.com/subtlesayak/dskcpy/pull/76) and [PR #72](https://github.com/subtlesayak/dskcpy/pull/72). | Test a physical Firefox receiver, audible playback and private network recovery on the final candidate. |
 | Safari on iPhone and iPad | WebKit engine fixtures passed. | Verify Safari, audio gestures, typing, Home/return and installation on both devices. The USB browser tunnel is Android-only. |
 | External display with phone controller | Generated browser scenarios passed separate presentation, controller rotation and held-input release. | Verify real playback, background recovery and display privacy. Test a separate presentation browser and hardware casting independently. |
 | Gaming | Generated checks exercise relative mouse and held-input cleanup. | Measure physical input-to-display median and p95 on the same workload, starting locally and over USB or wired LAN. |
