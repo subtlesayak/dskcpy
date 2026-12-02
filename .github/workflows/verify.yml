@@ -76,14 +76,32 @@ jobs:
           node desktop/test/window-host-ui.mjs
           node desktop/test/video-preference-ui.mjs chromium
           node desktop/test/host-presentation-ui.mjs chromium
-      - name: Check Firefox pairing and automatic media receiving
+      - name: Install Firefox host libraries
         if: runner.os == 'Linux'
+        timeout-minutes: 3
+        run: node desktop/node_modules/playwright/cli.js install-deps firefox
+      - name: Install the Playwright Firefox build
+        if: runner.os == 'Linux'
+        timeout-minutes: 3
+        env:
+          PLAYWRIGHT_BROWSERS_PATH: desktop/.browsers
+        run: node desktop/node_modules/playwright/cli.js install firefox
+      - name: Install Firefox fixture audio and media tools
+        if: runner.os == 'Linux'
+        timeout-minutes: 3
+        run: sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 install -y ffmpeg pulseaudio pulseaudio-utils
+      - name: Check Firefox pairing and remembered sessions
+        if: runner.os == 'Linux'
+        timeout-minutes: 4
+        env:
+          PLAYWRIGHT_BROWSERS_PATH: desktop/.browsers
+        run: node desktop/test/paired-computers-ui.mjs firefox
+      - name: Check Firefox automatic media receiving
+        if: runner.os == 'Linux'
+        timeout-minutes: 3
         env:
           PLAYWRIGHT_BROWSERS_PATH: desktop/.browsers
         run: |
-          node desktop/node_modules/playwright/cli.js install --with-deps firefox
-          sudo apt-get install -y ffmpeg pulseaudio pulseaudio-utils
-          node desktop/test/paired-computers-ui.mjs firefox
           pulseaudio --start --exit-idle-time=-1
           sink_module=$(pactl load-module module-null-sink sink_name=dskcpy_fixture rate=48000 channels=2)
           trap 'pactl unload-module "$sink_module"' EXIT
