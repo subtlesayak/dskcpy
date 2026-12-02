@@ -1011,6 +1011,11 @@ test('adaptive feedback requires a current subscription and never forwards arbit
  await until(()=>Buffer.concat(input).includes(Buffer.from([5,13])));
  assert.equal(f.calls(),1);assert.equal(Buffer.concat(input).includes(Buffer.from([5,7])),false);assert.equal(Buffer.concat(input).includes(Buffer.from([5,11])),false);
  ws.send(JSON.stringify({type:'video-automatic',enabled:false}));await until(()=>Buffer.concat(input).includes(Buffer.from([5,12])));
+ assert.equal(authentication(ws).manualVideoQuality,true);
+ ws.send(JSON.stringify({type:'video-manual-level',level:2}));
+ await until(()=>Buffer.concat(input).includes(Buffer.from([5,14])));
+ f.bridge().videoQuality({level:2,fps:15,bitRate:3600000});
+ await until(()=>ws.received.some(m=>!m.binary&&JSON.parse(m.data).manualLevel===2&&JSON.parse(m.data).fps===15));
  const count=Buffer.concat(input).length;f.bridge().videoQuality(null);ws.send(JSON.stringify(measurement(3)));
  ws.ping();await once(ws,'pong');assert.equal(ws.readyState,WebSocket.OPEN);assert.equal(Buffer.concat(input).length,count);
  const closed=once(ws,'close');ws.send(Buffer.from([5,14]));assert.equal((await closed)[0],1008);

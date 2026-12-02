@@ -1,6 +1,7 @@
 import { probePrivateReceiver, receiverProbeMessage } from './receiver-probe.mjs';
 import { browserJoinUrl } from '../gui/receiver/protocol.mjs';
 import { presentationSummary } from './presentation-state.mjs';
+import { browserVideoSettings } from './video-settings.mjs';
 
 export function hostPhase({ status, permissions, route, runtimeReady, busy, error, checked, connection = 'internet', usb, linkChecking }) {
   // A newly failed check never hides the stop action for an owned session.
@@ -125,7 +126,8 @@ export class HostController {
     this.clipboardAllowed = allowed && this.features.clipboard && this.features.keyboard;
     this.emit(); return this.snapshot();
   }
-  async start() {
+  async start(videoProfile = 'balanced') {
+    browserVideoSettings(videoProfile);
     if (this.closed) throw new Error('Open dskcpy Host again to start sharing.');
     if (this.startAttempt?.generation === this.generation) return this.startAttempt.promise;
     if (this.status?.running || this.status?.browser?.waiting || this.status?.browser?.connected) return this.snapshot();
@@ -153,7 +155,12 @@ export class HostController {
           this.linkChecking = false; this.linkVerified = true;
         }
         requested = true;
-        const result = await this.backend.invite({ mode: this.connection, ...(this.clipboardAllowed ? { clipboard: true } : {}), ...(this.connection === 'usb' ? { device: this.usb.selected } : {}) });
+        const result = await this.backend.invite({
+          mode: this.connection,
+          ...(videoProfile !== 'balanced' ? { videoProfile } : {}),
+          ...(this.clipboardAllowed ? { clipboard: true } : {}),
+          ...(this.connection === 'usb' ? { device: this.usb.selected } : {}),
+        });
         if (mine !== this.generation || this.closed) return this.snapshot();
         this.invitation = validateInvitation(result, this.connection === 'usb' ? 'http://127.0.0.1:27180' : this.route.origin, this.now(), this.connection);
         this.status = result.status || await this.backend.status();

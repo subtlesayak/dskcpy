@@ -118,7 +118,7 @@ else {
           || (identified.includes(action) && !/^[a-f0-9]{32}$/.test(id))) throw new Error('Invalid device action');
       return backend.request('trusted-action', { action, id });
     });
-    handle('start', () => host.start());
+    handle('start', videoProfile => host.start(videoProfile));
     handle('connection', connection => host.setConnection(connection));
     handle('usb-device', id => host.selectUsbDevice(id));
     handle('clipboard-allowed', allowed => host.setClipboardAllowed(allowed));

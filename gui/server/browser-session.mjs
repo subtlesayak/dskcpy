@@ -77,10 +77,12 @@ export function createBrowserSession({ socket, onConnect, onClose, resumeMs, lif
   const adaptiveSupported = adaptiveVideo && !viewOnly;
   const adaptive = createAdaptiveVideo();
   let qualitySubscribed = false, qualityEnabled = true, qualityAvailable = false, qualityFailed = false, lastQuality = null;
+  let manualQualityLevel = 0;
   function publishQuality() {
     if (!ready || closed || suspended || !qualitySubscribed || peer?.readyState !== WebSocket.OPEN || peer.bufferedAmount > 65536) return;
     if (!lastQuality && !qualityFailed) return; // Native startup has not reported settings yet.
-    peer.send(JSON.stringify({type:'video-quality',available:qualityAvailable,automatic:qualityEnabled,...lastQuality}));
+    peer.send(JSON.stringify({type:'video-quality',available:qualityAvailable,automatic:qualityEnabled,
+      ...(!qualityEnabled && !splitControl ? {manualLevel:manualQualityLevel} : {}),...lastQuality}));
   }
   function videoQuality(value) {
     if (!adaptiveSupported || closed) return;
@@ -301,7 +303,7 @@ export function createBrowserSession({ socket, onConnect, onClose, resumeMs, lif
       keyboardStatus: keyboard && !viewOnly && !splitControl, clipboard: clipboardSupported && !splitControl,
       ...(canSplitControl ? { presentationControl: true, role: splitControl ? 'presentation' : 'combined' } : {}),
       windowSwitch: Boolean(canSwitchWindow), windowAudio: Boolean(canHearWindow),
-      adaptiveVideo: adaptiveSupported,
+      adaptiveVideo: adaptiveSupported, ...(adaptiveSupported && !splitControl ? { manualVideoQuality: true } : {}),
       mediaFallback: mediaMode === 'webrtc' && !fallbackUsed && peer.protocol === MEDIA_FALLBACK_PROTOCOL }));
     if (wireHeader) forward(wireHeader);
     if (videoConfig && mediaMode === 'webcodecs') forward(videoConfig);
@@ -351,13 +353,22 @@ export function createBrowserSession({ socket, onConnect, onClose, resumeMs, lif
             if (windowSwitching || suspended || capturePaused || recovering || !wireHeader || !native) { publishWindows(); return; }
             void selectWindow(feedback.key); return;
           }
-          if (['video-feedback','video-automatic'].includes(feedback.type)) {
+          if (['video-feedback','video-automatic','video-manual-level'].includes(feedback.type)) {
             if (!qualitySubscribed || !adaptiveSupported) { close(); return; }
             if (feedback.type === 'video-automatic') {
               if (Object.keys(feedback).length !== 2 || typeof feedback.enabled !== 'boolean') { close(); return; }
               if (!qualityAvailable || suspended || capturePaused || recovering || !native) return;
-              qualityEnabled = feedback.enabled; adaptive.reset();
-              if (!qualityEnabled) { adaptive.manual(); command(12); }
+              const needsMaximum = !feedback.enabled || manualQualityLevel !== 0;
+              qualityEnabled = feedback.enabled;
+              adaptive.manual(); manualQualityLevel = 0;
+              if (needsMaximum) command(12);
+              publishQuality(); return;
+            }
+            if (feedback.type === 'video-manual-level') {
+              if (Object.keys(feedback).length !== 2 || ![0,1,2].includes(feedback.level)) { close(); return; }
+              if (splitControl || !qualityAvailable || qualityEnabled || suspended || capturePaused || recovering || !native) { publishQuality(); return; }
+              manualQualityLevel = feedback.level;
+              command(12 + manualQualityLevel);
               publishQuality(); return;
             }
             if (!validVideoFeedback(feedback)) { close(); return; }
@@ -437,7 +448,7 @@ export function createBrowserSession({ socket, onConnect, onClose, resumeMs, lif
     if (closed || presentationEnded || (!canRecover && !(explicitWindow && canSwitchWindow))) return false;
     if (recovering && !native) return true;
     recovering = true; ready = false;
-    adaptive.manual(); qualityAvailable = false; qualityFailed = false; lastQuality = null;
+    adaptive.manual(); qualityAvailable = false; qualityFailed = false; lastQuality = null; manualQualityLevel = 0;
     clearTimeout(nativeTimer); clearTimeout(awayTimer);
     listener?.close();
     releaseTouches(); stopRtc(); video.clear(); audio.clear(); nativeAcks.clear();
