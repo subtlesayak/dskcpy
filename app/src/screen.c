@@ -674,9 +674,10 @@ sc_screen_init(struct sc_screen *screen,
     sc_mouse_capture_init(&screen->mc, screen->window, params->shortcut_mods);
 
 #ifdef CONTINUOUS_RESIZING_WORKAROUND
+    screen->resize_watch_registered = false;
     if (screen->video) {
-        ok = SDL_AddEventWatch(event_watcher, screen);
-        if (!ok) {
+        screen->resize_watch_registered = SDL_AddEventWatch(event_watcher, screen);
+        if (!screen->resize_watch_registered) {
             LOGW("Could not add event watcher for continuous resizing: %s",
                  SDL_GetError());
         }
@@ -804,11 +805,17 @@ sc_screen_destroy(struct sc_screen *screen) {
 #ifndef NDEBUG
     assert(!screen->open);
 #endif
+#ifdef CONTINUOUS_RESIZING_WORKAROUND
+    if (screen->resize_watch_registered) {
+        SDL_RemoveEventWatch(event_watcher, screen);
+    }
+#endif
     if (screen->disconnect_started) {
         sc_disconnect_destroy(&screen->disconnect);
     }
     sc_texture_destroy(&screen->tex);
     av_frame_free(&screen->frame);
+    av_frame_free(&screen->resume_frame);
 #ifdef SC_DISPLAY_FORCE_OPENGL_CORE_PROFILE
     SDL_GL_DestroyContext(screen->gl_context);
 #endif

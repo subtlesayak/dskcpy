@@ -1023,9 +1023,6 @@ end:
             sc_gamepad_aoa_destroy(&s->gamepad_aoa);
         }
     }
-    if (acksync) {
-        sc_acksync_destroy(acksync);
-    }
 #endif
 
     // Destroy the screen only after the video demuxer is guaranteed to be
@@ -1042,6 +1039,12 @@ end:
     if (controller_initialized) {
         sc_controller_destroy(&s->controller);
     }
+#ifdef HAVE_USB
+    // The receiver can still acknowledge clipboard messages until it joins.
+    if (acksync) {
+        sc_acksync_destroy(acksync);
+    }
+#endif
 
     if (recorder_started) {
         sc_recorder_join(&s->recorder);
