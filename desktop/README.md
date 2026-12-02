@@ -19,6 +19,10 @@ Before starting a new share, choose **Video quality**.
 The captured display sets the maximum resolution. Actual frame rate and picture
 quality depend on the host, receiver and connection. Automatic adjustments can
 lower the frame rate or bitrate during sharing.
+From the receiver, open **Options** and turn off **Adjust video automatically**
+to choose the host maximum or a lower frame rate and bitrate. This takes effect
+during the share. Choose a different resolution in dskcpy Host before starting
+the next share.
 
 First launch walks through the next required screen/control permission and the
 existing private connection setup. Each step explains what it allows and has

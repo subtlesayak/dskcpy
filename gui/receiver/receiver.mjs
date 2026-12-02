@@ -101,9 +101,11 @@ let ws, video, audio, audioContext, videoConfig, configBytes, audioConfig;
 let authenticated = false, header = false, closing = false, paused = false, muted = true, touchEnabled = true;
 let mediaSwitching = false;
 let qualityFeedback, qualitySupported = false, qualityAvailable = false, qualityAutomatic = true;
+let manualQualitySupported = false, manualQualityLevel = '0';
 let qualityResumeReady = false, qualityPreferencePending = null;
 const videoPreference = createVideoPreference({ storage: () => window.localStorage });
 const qualitySetting = $('video-quality-setting'), qualityToggle = $('video-automatic'), qualityStatus = $('video-quality-status');
+const manualQualitySetting = $('video-manual-setting'), manualQualitySelect = $('video-manual-level');
 function canSetVideoQuality() {
   return qualityResumeReady && qualitySupported && qualityAvailable && !viewOnly && authenticated && header
     && !mediaSwitching && !paused && !away() && ws?.readyState === WebSocket.OPEN;
@@ -127,6 +129,13 @@ qualityToggle?.addEventListener('change', () => {
   const status = $('video-preference-status');
   if (status) status.textContent = saved ? 'Saved in this browser for this address.'
     : 'Applies for this visit. Choose it again next time; browser storage is unavailable.';
+});
+manualQualitySelect?.addEventListener('change', () => {
+  const level = Number(manualQualitySelect.value);
+  if (manualQualitySupported && canSetVideoQuality() && !qualityAutomatic && [0,1,2].includes(level)) {
+    try { ws.send(JSON.stringify({ type: 'video-manual-level', level })); return; } catch { /* Preserve the acknowledged selection. */ }
+  }
+  manualQualitySelect.value = manualQualityLevel;
 });
 let resumePendingMedia;
 let sameCaptureRecovery = false;
@@ -361,6 +370,8 @@ const clipboardTools = $('clipboard-tools') ? createBrowserClipboard({ section: 
 function updateArrowAvailability() {
   windowChooser?.refresh();
   if (qualityToggle) qualityToggle.disabled = !canSetVideoQuality();
+  if (manualQualitySetting) manualQualitySetting.hidden = !manualQualitySupported || qualityAutomatic;
+  if (manualQualitySelect) manualQualitySelect.disabled = !manualQualitySupported || qualityAutomatic || !canSetVideoQuality();
   $('keyboard').disabled = mediaSwitching || !authenticated || !header;
   paintTrackpad();
   paintShortcuts();
@@ -506,6 +517,7 @@ function clearMedia() {
   typingView.reset();
   windowFrames = 0; windowChooser?.supported(false);
   qualityFeedback?.close(); qualityFeedback = null; qualitySupported = qualityAvailable = false;
+  manualQualitySupported = false; manualQualityLevel = '0';
   qualityResumeReady = false; qualityPreferencePending = null;
   if (qualitySetting) qualitySetting.hidden = true;
   playbackAttempt++;
@@ -723,10 +735,14 @@ function connect(key = null, requestedMode = preferredMode) {
           if (!authenticated || !qualitySupported || typeof message.available !== 'boolean' || typeof message.automatic !== 'boolean') throw Error('Unexpected video quality response.');
           qualityAvailable = message.available; qualityAutomatic = message.automatic;
           if (qualityToggle) qualityToggle.checked = qualityAutomatic;
+          if (manualQualitySupported && manualQualitySelect && [0,1,2].includes(message.manualLevel)) {
+            manualQualityLevel = String(message.manualLevel);
+            manualQualitySelect.value = manualQualityLevel;
+          }
           updateArrowAvailability();
           const described = [0,1,2].includes(message.level) && Number.isInteger(message.fps) && message.fps >= 1 && message.fps <= 240
             && Number.isInteger(message.bitRate) && message.bitRate >= 500000 && message.bitRate <= 64000000;
-          if (qualityStatus) qualityStatus.textContent = !qualityAvailable ? 'Automatic adjustment unavailable. Keeping the last working video settings.'
+          if (qualityStatus) qualityStatus.textContent = !qualityAvailable ? 'Video adjustment unavailable. Keeping the last working video settings.'
             : described ? `${qualityAutomatic ? 'Automatic' : 'Manual'} video · ${message.fps} FPS cap · ${(message.bitRate/1000000).toFixed(1)} Mbps target` : 'Waiting for video settings…';
           restoreVideoPreference();
           return;
@@ -789,6 +805,7 @@ function connect(key = null, requestedMode = preferredMode) {
         if (window.opener && location.hash === '#directory-access')
           window.history.replaceState(null, '', `${location.pathname}${location.search}`);
         qualitySupported = message.adaptiveVideo === true && message.viewOnly !== true;
+        manualQualitySupported = qualitySupported && message.manualVideoQuality === true;
         qualityAvailable = false;
         if (qualitySetting) qualitySetting.hidden = !qualitySupported;
         if (qualitySupported) {
