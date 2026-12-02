@@ -272,6 +272,15 @@ try {
     assert.equal(await automatic.evaluate(e=>document.activeElement===e),true);await page.keyboard.press('Space');
     await until(()=>adaptiveCommands.includes(12),'manual owner limits restored');
     await until(async()=>/Manual video.*60 FPS cap.*12.0 Mbps target/.test(await page.locator('#video-quality-status').textContent()),'actual native status');
+    const manualQuality = page.getByRole('combobox', { name: 'Video quality', exact: true });
+    const acksBefore = counts.videoAcks;
+    await manualQuality.selectOption('2');
+    await until(()=>adaptiveCommands.at(-1)===14,'receiver-selected low bandwidth');
+    await until(async()=>/Manual video.*15 FPS cap.*3.6 Mbps target/.test(await page.locator('#video-quality-status').textContent()),'acknowledged low bandwidth');
+    await manualQuality.selectOption('0');
+    await until(async()=>adaptiveCommands.at(-1)===12 && /60 FPS cap/.test(await page.locator('#video-quality-status').textContent()),'receiver-selected host maximum');
+    await until(()=>counts.videoAcks>acksBefore,'video continues during manual changes');
+    assert.equal(audioEnabled,true);assert.equal(counts.nativeConnections,1);
     await page.screenshot({path:path.join(output,'automatic-video.png')});
     for (const [width,height,rtl] of [[320,640,false],[844,390,true]]) {
       await page.setViewportSize({width,height});await page.evaluate(rtl=>{document.documentElement.dir=rtl?'rtl':'ltr'},rtl);
@@ -280,7 +289,7 @@ try {
       await new Promise(r=>setTimeout(r,150));
       assert.equal(await page.locator('#receiver-viewport').count(),1);
       assert.ok(box.height>=20&&box.width>=20);assert.equal(await automatic.evaluate(e=>getComputedStyle(e).outlineStyle),'solid');
-      const label=await page.locator('#video-quality-setting label').boundingBox();assert.ok(label.height>=44);
+      const label=await page.locator('label:has(#video-automatic)').boundingBox();assert.ok(label.height>=44);
       await page.screenshot({path:path.join(output,`automatic-video-${width}-${rtl?'rtl':'ltr'}.png`)});
     }
     await page.setViewportSize({width:844,height:600});await page.evaluate(()=>document.documentElement.dir='ltr');

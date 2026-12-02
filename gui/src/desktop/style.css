@@ -36,7 +36,10 @@ footer { display: flex; gap: 10px; align-items: flex-start; padding: 20px 28px 2
 footer svg { flex-shrink: 0; margin-block-start: 2px; }
 .sr-only { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 @media (max-width: 400px) { header { padding: 20px; } main { padding: 16px 20px 12px; } footer { padding-inline: 20px; } }
-@media (forced-colors: active) { button, .step, .sharing-card { border: 1px solid ButtonText; } button:focus-visible { outline-color: Highlight; } }
+.video-quality { display: grid; gap: 6px; margin-block-start: 18px; }
+.video-quality select { max-inline-size: 100%; justify-self: start; font: inherit; min-block-size: 44px; padding-inline: 12px; border: 1px solid #56707e; border-radius: 10px; color: inherit; background: #101f27; }
+.video-quality select:focus-visible { outline: 3px solid #67dbf6; outline-offset: 4px; }
+@media (forced-colors: active) { button, .video-quality select, .step, .sharing-card { border: 1px solid ButtonText; } button:focus-visible, .video-quality select:focus-visible { outline-color: Highlight; } }
 .startup-settings { border-block-start: 1px solid #304a58; padding-block: 12px 18px; margin-block: 12px; }
 .startup-settings summary { cursor: pointer; padding-block: 10px; }
 .startup-settings summary:focus-visible, .startup-settings input:focus-visible { outline: 3px solid #67dbf6; outline-offset: 4px; }

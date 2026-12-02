@@ -24,7 +24,7 @@ const parameters = new Uint8Array([0, 0, 1, 0x67, 0x64, 0, 0x28, 0, 0, 1, 0x68, 
 
 // Deterministic lifecycle tests against the actual receiver script. These model
 // delayed browser callbacks; rendered/device QA is separate from this harness.
-function receiver(t, { portrait = false, lockFails = false, webRtc = false, rtcVideoCodecs, webCodecs = true, qrKey = '', keyboard = false, pointerButtons = false, viewOnly = false, visualHeight = 0, webAudio = false, textFocus = false, keyboardStatus = false, clipboard = false, clipboardAPI = undefined, virtualKeyboard = null, now = () => Date.now(), resumable = false, mediaFallback = false, adaptiveVideo = false, windowSwitch = false, windowAudio = false, touchScrollSpeed = 1, scrollStorage = undefined, rtcOffer = async () => {} } = {}) {
+function receiver(t, { portrait = false, lockFails = false, webRtc = false, rtcVideoCodecs, webCodecs = true, qrKey = '', keyboard = false, pointerButtons = false, viewOnly = false, visualHeight = 0, webAudio = false, textFocus = false, keyboardStatus = false, clipboard = false, clipboardAPI = undefined, virtualKeyboard = null, now = () => Date.now(), resumable = false, mediaFallback = false, adaptiveVideo = false, manualVideoQuality = false, windowSwitch = false, windowAudio = false, touchScrollSpeed = 1, scrollStorage = undefined, rtcOffer = async () => {} } = {}) {
   const timers = new Set(), sockets = [], decoders = [], orientation = [], rtcReceivers = [];
   let resize;
   const animationFrames = [];
@@ -150,7 +150,7 @@ function receiver(t, { portrait = false, lockFails = false, webRtc = false, rtcV
   t.after(() => { for (const timer of timers) clearTimeout(timer); });
   if (!qrKey) { $('session-key').value = 'x'.repeat(32); $('join-form').emit('submit'); }
   const socket = sockets[0]; socket.emit('open');
-  socket.emit('message', { data: JSON.stringify({ type: 'authenticated', keyboard, pointerButtons, viewOnly, textFocus, keyboardStatus, clipboard, mediaFallback, adaptiveVideo, windowSwitch, windowAudio, mediaMode: socket.url.endsWith('/webrtc') ? 'webrtc' : 'webcodecs' }) });
+  socket.emit('message', { data: JSON.stringify({ type: 'authenticated', keyboard, pointerButtons, viewOnly, textFocus, keyboardStatus, clipboard, mediaFallback, adaptiveVideo, manualVideoQuality, windowSwitch, windowAudio, mediaMode: socket.url.endsWith('/webrtc') ? 'webrtc' : 'webcodecs' }) });
   const header = new ArrayBuffer(16), view = new DataView(header);
   view.setUint32(0, 0x53524431); view.setUint32(4, 1); view.setUint32(8, 640); view.setUint32(12, 480);
   socket.emit('message', { data: header });
@@ -1511,6 +1511,31 @@ test('automatic-video controls stay capability gated and report actual native se
  h.socket.emit('message',{data:JSON.stringify({type:'video-quality',available:false,automatic:false})});
  assert.match(h.$('video-quality-status').textContent,/last working/);assert.equal(h.$('video-automatic').disabled,true);
  h.$('disconnect').emit('click');assert.equal(h.$('video-quality-setting').hidden,true);
+});
+
+test('receiver can change manual video level only when the host advertises it and video is active', t => {
+  for (const manualVideoQuality of [false, true]) {
+    const h = receiver(t, { adaptiveVideo: true, manualVideoQuality });
+    const update = settings => h.socket.emit('message', { data: JSON.stringify({
+      type: 'video-quality', available: true, manualLevel: 0, ...settings,
+    }) });
+    const select = h.$('video-manual-level');
+    update({ automatic: true, level: 0, fps: 60, bitRate: 40000000 });
+    assert.equal(h.$('video-manual-setting').hidden, true);
+    update({ automatic: false, level: 0, fps: 60, bitRate: 40000000 });
+    assert.equal(h.$('video-manual-setting').hidden, !manualVideoQuality);
+    select.value = '1'; select.emit('change');
+    assert.equal(h.socket.sent.includes(JSON.stringify({ type: 'video-manual-level', level: 1 })), manualVideoQuality);
+    if (manualVideoQuality) {
+      update({ automatic: false, manualLevel: 1, level: 1, fps: 30, bitRate: 24000000 });
+      assert.equal(select.value, '1');
+      assert.match(h.$('video-quality-status').textContent, /30 FPS cap.*24.0 Mbps target/);
+    }
+    h.$('pause').emit('click');
+    select.value = '2'; select.emit('change');
+    assert.equal(select.disabled, true);
+    assert.equal(h.socket.sent.includes(JSON.stringify({ type: 'video-manual-level', level: 2 })), false);
+  }
 });
 
 test('WebKit missing close metadata resumes only an acknowledged window switch and never downgrades its grant',async t=>{

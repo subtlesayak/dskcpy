@@ -9,7 +9,7 @@ test('production service IPC carries only role status and rejects malformed pres
   const directory = await mkdtemp(path.join(os.tmpdir(), 'dskcpy-role-ipc-'));
   await mkdir(path.join(directory, 'desktop'));
   await mkdir(path.join(directory, 'gui/server'), { recursive: true });
-  for (const file of ['service-entry.cjs', 'presentation-state.mjs', 'usb-devices.mjs'])
+  for (const file of ['service-entry.cjs', 'presentation-state.mjs', 'usb-devices.mjs', 'video-settings.mjs'])
     await copyFile(path.resolve('desktop', file), path.join(directory, 'desktop', file));
   // Production entry/serializer, fake service effects. No socket, invitation,
   // capture, native input, OS permission or private route is opened.
@@ -18,18 +18,23 @@ test('production service IPC carries only role status and rejects malformed pres
     shutdown: async () => {}, shutdownIfIdle: async () => true }; }`);
   const worker = new Worker(`const { parentPort, workerData } = require('node:worker_threads');
     globalThis.fixtureStatus = { running: true, browser: {} };
-    globalThis.fetch = async () => new Response(JSON.stringify({ mode:'internet', url:'https://example.invalid', key:'invitation',
-      expiresAt:1, status:globalThis.fixtureStatus }));
+    globalThis.fetch = async (_url, options) => {
+      parentPort.postMessage({ fixtureInviteBody: JSON.parse(options.body) });
+      return new Response(JSON.stringify({ mode:'internet', url:'https://example.invalid', key:'invitation',
+        expiresAt:1, status:globalThis.fixtureStatus }));
+    };
     process.parentPort = { on: (_event, fn) => parentPort.on('message', data => {
       if (data.fixtureStatus) globalThis.fixtureStatus = data.fixtureStatus;
       fn({data}); }), postMessage: data => parentPort.postMessage(data) };
     require(workerData);`, { eval: true, workerData: path.join(directory, 'desktop/service-entry.cjs') });
   let id = 0;
-  const request = (action, fixtureStatus) => new Promise((resolve, reject) => {
+  const inviteBodies = [];
+  worker.on('message', message => { if (message.fixtureInviteBody) inviteBodies.push(message.fixtureInviteBody); });
+  const request = (action, fixtureStatus, args) => new Promise((resolve, reject) => {
     const current = ++id;
     const timeout = setTimeout(() => { worker.off('message', listener); reject(Error('Role IPC timeout')); }, 5000);
     const listener = value => { if (value.id !== current) return; clearTimeout(timeout); worker.off('message', listener); resolve(value); };
-    worker.on('message', listener); worker.postMessage({ id: current, action, fixtureStatus });
+    worker.on('message', listener); worker.postMessage({ id: current, action, fixtureStatus, args });
   });
   try {
     const browser = { waiting:false, connected:true, presentation:true, presentationEnded:true, presentationAvailable:false,
@@ -44,6 +49,24 @@ test('production service IPC carries only role status and rejects malformed pres
     assert.ok(!JSON.stringify(invitation).includes('PRIVATE-DIAGNOSTIC'));
     const malformed = await request('status', { running:true, browser:{ ...browser, controllerActive:'PRIVATE-DIAGNOSTIC' } });
     assert.deepEqual(malformed, { id:3, ok:false });
+    assert.deepEqual(inviteBodies, [{ browserTransport: 'internet', browserClipboard: false, browserAdaptiveVideo: true,
+      maxSize: 1600, maxFps: 30, bitRateMbps: 8 }]);
+    const profiles = [
+      ['clarity', 1920, 30, 12],
+      ['motion', 1920, 60, 16],
+      ['uhd', 3840, 30, 24],
+      ['uhd-motion', 3840, 60, 40],
+    ];
+    for (const [videoProfile, maxSize, maxFps, bitRateMbps] of profiles) {
+      const response = await request('invite', fixtureStatus, { videoProfile, maxSize: 9000, maxFps: 240, bitRateMbps: 64 });
+      assert.equal(response.ok, true);
+      assert.deepEqual(inviteBodies.at(-1), {
+        browserTransport: 'internet', browserClipboard: false, browserAdaptiveVideo: true,
+        maxSize, maxFps, bitRateMbps,
+      });
+    }
+    assert.equal((await request('invite', fixtureStatus, { videoProfile: 'custom' })).ok, false);
+    assert.equal(inviteBodies.length, profiles.length + 1);
   } finally { await worker.terminate(); await rm(directory, { recursive:true, force:true }); }
 });
 

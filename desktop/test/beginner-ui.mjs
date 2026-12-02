@@ -35,7 +35,8 @@ try {
         let change = () => {};
         window.dskcpyHost = {
           snapshot: async () => state, onChange: callback => { change = callback; return () => {}; },
-          start: async () => { state = { ...state, phase: 'inviting', canStop: true,
+          start: async videoProfile => { window.__requestedVideoProfile = videoProfile;
+            state = { ...state, phase: 'inviting', canStop: true,
             invitation: { joinUrl: 'https://example.invalid/join/synthetic#connect=synthetic-test-only', expiresAt: Date.now() + 300000 } }; change(state); return state; },
           stop: async () => { state = { ...state, phase: 'ready', canStop: false, invitation: null }; change(state); return state; },
           copyInvitation: async () => true, refresh: async () => state,
@@ -50,6 +51,8 @@ try {
       assert.equal(await page.locator(':focus').innerText(), 'Start sharing');
       await page.keyboard.press('Enter');
       await page.getByRole('img', { name: /Scan with/ }).waitFor();
+      assert.equal(await page.evaluate(() => window.__requestedVideoProfile), 'balanced');
+      assert.equal(await page.getByRole('combobox', { name: 'Video quality' }).count(), 0);
       await page.getByRole('button', { name: 'Copy private link', exact: true }).click();
       assert.match(await page.getByRole('status').innerText(), /copied/);
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth), false);
@@ -58,13 +61,21 @@ try {
       await page.screenshot({ path: path.join(output, `invitation-${viewport.width}-${direction}.png`), fullPage: true });
       await page.getByRole('button', { name: 'Cancel invitation', exact: true }).click();
       await page.getByRole('button', { name: 'Start sharing', exact: true }).waitFor();
+      const quality = page.getByRole('combobox', { name: 'Video quality' });
+      for (const profile of ['clarity', 'motion', 'uhd', 'uhd-motion']) {
+        await quality.selectOption(profile);
+        await page.getByRole('button', { name: 'Start sharing', exact: true }).click();
+        await page.getByRole('img', { name: /Scan with/ }).waitFor();
+        assert.equal(await page.evaluate(() => window.__requestedVideoProfile), profile);
+        await page.getByRole('button', { name: 'Cancel invitation', exact: true }).click();
+      }
       await page.getByText('Startup', { exact: true }).click();
       const startup = page.getByRole('checkbox', { name: 'Open dskcpy when I sign in', exact: true });
       await startup.check(); assert.equal(await startup.isChecked(), true);
       await startup.uncheck(); assert.equal(await startup.isChecked(), false);
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth), false);
       await page.screenshot({ path: path.join(output, `startup-${viewport.width}-${direction}.png`), fullPage: true });
-      results.push({ viewport, direction, keyboardStart: true, copy: true, cancel: true, syntheticStartupToggle: true, horizontalOverflow: false, pageErrors: 0 });
+      results.push({ viewport, direction, keyboardStart: true, videoQualityChoice: true, copy: true, cancel: true, syntheticStartupToggle: true, horizontalOverflow: false, pageErrors: 0 });
       await page.close();
     }
   }

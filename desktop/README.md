@@ -5,6 +5,25 @@ port numbers, installing Node, choosing native artifacts, or asking another
 person to restart the host after every connection.
 
 The everyday flow is **Open dskcpy → Choose USB cable or Private network → Start sharing**. USB opens the receiver on the authorized Android phone; private connections use a link or QR.
+
+Before starting a new share, choose **Video quality**.
+
+| Preset | Longer edge cap | Frame rate cap | Video bitrate target |
+| --- | ---: | ---: | ---: |
+| Balanced (default) | 1600 px | 30 FPS | 8 Mbps |
+| Sharper text | 1920 px | 30 FPS | 12 Mbps |
+| Smoother motion (60 FPS) | 1920 px | 60 FPS | 16 Mbps |
+| 4K (30 FPS) | 3840 px | 30 FPS | 24 Mbps |
+| 4K (60 FPS) | 3840 px | 60 FPS | 40 Mbps |
+
+The captured display sets the maximum resolution. Actual frame rate and picture
+quality depend on the host, receiver and connection. Automatic adjustments can
+lower the frame rate or bitrate during sharing.
+From the receiver, open **Options** and turn off **Adjust video automatically**
+to choose the host maximum or a lower frame rate and bitrate. This takes effect
+during the share. Choose a different resolution in dskcpy Host before starting
+the next share.
+
 First launch walks through the next required screen/control permission and the
 existing private connection setup. Each step explains what it allows and has
 one primary action. Closing the window keeps the app in the menu bar or system

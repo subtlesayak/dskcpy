@@ -12,7 +12,15 @@ type Snapshot = { phase: Phase; connection?: 'internet' | 'usb';
   usb?: { available: boolean; error: boolean; selected: string | null; devices: { id: string; name: string; state: 'ready' | 'unauthorized' | 'offline' }[] }; permissions: { screen: boolean; control: boolean }; route: { connected: boolean; ready: boolean; conflict: boolean; verified?: boolean | null };
   startup?: { available: boolean; requested: boolean; enabled: boolean; requiresApproval: boolean; error: string | null };
   features: { keyboard: boolean; clipboard?: boolean }; clipboardAllowed?: boolean; error: string | null; invitation: { joinUrl: string; expiresAt: number; openedOnPhone?: boolean } | null; canStop: boolean };
-type HostAPI = { setClipboardAllowed?(allowed: boolean): Promise<Snapshot>; setConnection?(connection: 'internet' | 'usb'): Promise<Snapshot>; selectUsbDevice?(id: string): Promise<Snapshot>; trustedList?(): Promise<TrustedDevices>; trustedAction?(action: DeviceAction, id?: string): Promise<TrustedDevices>; snapshot(): Promise<Snapshot>; start(): Promise<Snapshot>; stop(): Promise<Snapshot>; refresh(): Promise<Snapshot>;
+const videoProfiles = [
+  { id: 'balanced', label: 'Balanced', help: 'Up to 1600 pixels on the longer edge at 30 FPS. Uses the least bandwidth.' },
+  { id: 'clarity', label: 'Sharper text', help: 'Up to 1920 pixels on the longer edge at 30 FPS.' },
+  { id: 'motion', label: 'Smoother motion (60 FPS)', help: 'Up to 1920 pixels on the longer edge at 60 FPS.' },
+  { id: 'uhd', label: '4K (30 FPS)', help: 'Up to 3840 pixels on the longer edge at 30 FPS. Requires a high-resolution display.' },
+  { id: 'uhd-motion', label: '4K (60 FPS)', help: 'Up to 3840 pixels on the longer edge at 60 FPS. Uses the most bandwidth.' },
+] as const;
+type VideoProfile = typeof videoProfiles[number]['id'];
+type HostAPI = { setClipboardAllowed?(allowed: boolean): Promise<Snapshot>; setConnection?(connection: 'internet' | 'usb'): Promise<Snapshot>; selectUsbDevice?(id: string): Promise<Snapshot>; trustedList?(): Promise<TrustedDevices>; trustedAction?(action: DeviceAction, id?: string): Promise<TrustedDevices>; snapshot(): Promise<Snapshot>; start(videoProfile?: VideoProfile): Promise<Snapshot>; stop(): Promise<Snapshot>; refresh(): Promise<Snapshot>;
   screenPermission(): Promise<void>; controlPermission(): Promise<void>; privateSetup(): Promise<Snapshot>; tailscale(): Promise<void>;
   copyInvitation(): Promise<boolean>; setOpenAtLogin(enabled: boolean): Promise<unknown>; onChange(callback: (snapshot: Snapshot) => void): () => void };
 declare global { interface Window { dskcpyHost?: HostAPI } }
@@ -39,6 +47,7 @@ function App() {
   const api = window.dskcpyHost;
   const deviceAPI = useRef<DeviceAPI | null>(api?.trustedList && api?.trustedAction ? { list: api.trustedList, action: api.trustedAction } : null);
   const [state, setState] = useState<Snapshot | null>(null);
+  const [videoProfile, setVideoProfile] = useState<VideoProfile>('balanced');
   const [notice, setNotice] = useState(''); const [qr, setQr] = useState('');
   const [pending, setPending] = useState(false); const [stopping, setStopping] = useState(false);
   const operation = useRef(0); const heading = useRef<HTMLHeadingElement>(null);
@@ -72,7 +81,7 @@ function App() {
     if (!api) return;
     const actions: Partial<Record<Phase, () => Promise<unknown>>> = {
       'screen-permission': api.screenPermission, 'control-permission': api.controlPermission,
-      network: api.tailscale, 'private-link': api.privateSetup, ready: api.start, error: api.start,
+      network: api.tailscale, 'private-link': api.privateSetup, ready: () => api.start(videoProfile), error: () => api.start(videoProfile),
     };
     await run(actions[phase]);
   }
@@ -150,6 +159,18 @@ function App() {
         {state?.canStop && !['inviting', 'preparing', 'checking-link'].includes(phase) && <button className="stop" disabled={stopping} onClick={stopSharing}><Square size={16} aria-hidden="true" />Stop sharing</button>}
         {setup && <button className="secondary" disabled={!api || pending || stopping} onClick={() => run(api?.refresh)}>Check again</button>}
       </div>
+      {phase === 'ready' && <div className="video-quality">
+        <label htmlFor="host-video-quality">Video quality</label>
+        <select id="host-video-quality" value={videoProfile} disabled={pending || stopping}
+          aria-describedby="host-video-quality-help"
+          onChange={event => {
+            const profile = videoProfiles.find(({ id }) => id === event.currentTarget.value);
+            if (profile) setVideoProfile(profile.id);
+          }}>
+          {videoProfiles.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
+        </select>
+        <p id="host-video-quality-help" className="hint">{videoProfiles.find(({ id }) => id === videoProfile)?.help}</p>
+      </div>}
       {!usb && deviceAPI.current && <TrustedDevicesPanel api={deviceAPI.current} />}
       <p className="notice" role="status">{notice}</p>
       {['ready', 'sharing'].includes(phase) && state?.startup && <details className="startup-settings">

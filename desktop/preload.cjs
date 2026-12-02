@@ -4,7 +4,7 @@ contextBridge.exposeInMainWorld('dskcpyHost', Object.freeze({
   trustedList: () => ipcRenderer.invoke('host:trusted-list'),
   trustedAction: (action, id) => ipcRenderer.invoke('host:trusted-action', action, id),
   snapshot: () => ipcRenderer.invoke('host:snapshot'),
-  start: () => ipcRenderer.invoke('host:start'),
+  start: videoProfile => ipcRenderer.invoke('host:start', videoProfile),
   setConnection: connection => ipcRenderer.invoke('host:connection', connection),
   selectUsbDevice: id => ipcRenderer.invoke('host:usb-device', id),
   setClipboardAllowed: allowed => ipcRenderer.invoke('host:clipboard-allowed', allowed),
