@@ -80,9 +80,12 @@ try { for (const variant of [{ width: 390, height: 844 }, { width: 844, height: 
     await page.mouse.click(x, y);
     if (variant.viewOnly) { await new Promise(r => setTimeout(r, 30)); assert.equal(inputs.length, start); }
     else {
-      await until(() => inputs.length >= start + 2);
-      assert.deepEqual(inputs.slice(-2).map(p => p[1]), [0, 1]);
-      const tap = inputs.at(-1);
+      // The mouse can send a hover packet before the click reaches the host.
+      const touchPackets = () => inputs.slice(start).filter(packet => packet[0] === 3);
+      await until(() => touchPackets().length >= 2);
+      const click = touchPackets();
+      assert.deepEqual(click.map(packet => packet[1]), [0, 1]);
+      const tap = click[1];
       assert.ok(Math.abs(tap.readUInt32BE(10) - (x - r.x) * 640 / r.width) < 2);
       assert.ok(Math.abs(tap.readUInt32BE(14) - (y - r.y) * 480 / r.height) < 2);
     }
