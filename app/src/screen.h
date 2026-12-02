@@ -97,6 +97,9 @@ struct sc_screen {
 
     bool paused;
     AVFrame *resume_frame;
+#if defined(__APPLE__) || defined(_WIN32)
+    bool resize_watch_registered;
+#endif
 
     bool disconnected;
     bool disconnect_started;
