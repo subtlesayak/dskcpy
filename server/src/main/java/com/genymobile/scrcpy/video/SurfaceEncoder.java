@@ -94,10 +94,9 @@ public class SurfaceEncoder implements AsyncProcessor {
         // Do not constrain by the declared video encoder capabilities before encoding actually fails
         videoConstraints = new VideoConstraints(maxSize, alignment, null);
 
-        boolean captureInitialized = false;
+        capture.init(captureControl, videoConstraints);
+
         try {
-            capture.init(captureControl, videoConstraints);
-            captureInitialized = true;
             boolean alive;
 
             streamer.writeVideoHeader();
@@ -187,9 +186,7 @@ public class SurfaceEncoder implements AsyncProcessor {
             } while (alive);
         } finally {
             mediaCodec.release();
-            if (captureInitialized) {
-                capture.release();
-            }
+            capture.release();
         }
     }
 

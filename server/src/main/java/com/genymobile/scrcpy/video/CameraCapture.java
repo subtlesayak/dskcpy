@@ -124,10 +124,6 @@ public class CameraCapture extends SurfaceCapture {
             cameraDevice = openCamera(cameraId);
         } catch (CameraAccessException | InterruptedException e) {
             throw new IOException(e);
-        } finally {
-            if (cameraDevice == null) {
-                cameraThread.quitSafely();
-            }
         }
     }
 
@@ -412,11 +408,7 @@ public class CameraCapture extends SurfaceCapture {
             public void onDisconnected(CameraDevice camera) {
                 Ln.w("Camera disconnected");
                 disconnected.set(true);
-                if (future.completeExceptionally(new CameraAccessException(CameraAccessException.CAMERA_DISCONNECTED))) {
-                    camera.close();
-                } else {
-                    getCaptureControl().reset(CaptureControl.RESET_REASON_TERMINATED);
-                }
+                getCaptureControl().reset(CaptureControl.RESET_REASON_TERMINATED);
             }
 
             @Override
@@ -438,13 +430,7 @@ public class CameraCapture extends SurfaceCapture {
                         cameraAccessExceptionErrorCode = CameraAccessException.CAMERA_ERROR;
                         break;
                 }
-                if (future.completeExceptionally(new CameraAccessException(cameraAccessExceptionErrorCode))) {
-                    camera.close();
-                } else {
-                    Ln.e("Camera error: " + error);
-                    disconnected.set(true);
-                    getCaptureControl().reset(CaptureControl.RESET_REASON_TERMINATED);
-                }
+                future.completeExceptionally(new CameraAccessException(cameraAccessExceptionErrorCode));
             }
         }, cameraHandler);
 
@@ -452,10 +438,6 @@ public class CameraCapture extends SurfaceCapture {
             return future.get();
         } catch (ExecutionException e) {
             throw (CameraAccessException) e.getCause();
-        } catch (InterruptedException e) {
-            // An open callback may still deliver an unclaimed device.
-            future.thenAccept(CameraDevice::close);
-            throw e;
         }
     }
 

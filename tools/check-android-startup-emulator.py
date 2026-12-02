@@ -221,41 +221,41 @@ def check_audio(video, control, trace, packets, previous_generation, first_pts):
     raise RuntimeError("Android did not report a new audio output generation")
 
 
-def audio_button_center(hierarchy, label):
+def control_center(hierarchy, label):
     buttons = [
         node for node in ET.fromstring(hierarchy).iter("node")
         if node.get("package") == PACKAGE and node.get("content-desc") == label
         and node.get("enabled") == "true" and node.get("clickable") == "true"
     ]
     if len(buttons) != 1:
-        raise RuntimeError("Expected one actionable Android audio control")
+        raise RuntimeError(f"Expected one actionable Android control: {label}")
     bounds = re.fullmatch(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", buttons[0].get("bounds", ""))
     if not bounds:
-        raise RuntimeError("Audio control bounds were unavailable")
+        raise RuntimeError("Android control bounds were unavailable")
     left, top, right, bottom = map(int, bounds.groups())
     if left >= right or top >= bottom:
-        raise RuntimeError("Audio control was outside the visible viewport")
+        raise RuntimeError("Android control was outside the visible viewport")
     return str((left + right) // 2), str((top + bottom) // 2)
 
 
-def tap_audio_button(label):
+def tap_control(label):
     dump = "/data/local/tmp/dskcpy-fixture.xml"
     try:
         adb("shell", "uiautomator", "dump", dump, timeout=20)
-        position = audio_button_center(adb("shell", "cat", dump), label)
+        position = control_center(adb("shell", "cat", dump), label)
     finally:
         adb("shell", "rm", "-f", dump)
     adb("shell", "input", "tap", *position)
 
 
 def check_mute(video, control, trace, audio_packets, generation):
-    tap_audio_button("Mute phone audio")
+    tap_control("Mute phone audio")
     expect_system_actions(control, 11)
     audio_before = trace.audio()
     send_audio(video, control, audio_packets, 2_000_000)
     if trace.audio() != audio_before:
         raise RuntimeError("Android audio output restarted while muted")
-    tap_audio_button("Enable phone audio")
+    tap_control("Enable phone audio")
     expect_system_actions(control, 10)
     return check_audio(video, control, trace, audio_packets, generation, 3_000_000)
 
@@ -326,6 +326,18 @@ def expect_system_actions(control, *actions):
     expect_control(control, 5, both_arrived)
 
 
+def expect_closed(connection):
+    deadline = time.monotonic() + 5
+    while (remaining := deadline - time.monotonic()) > 0:
+        connection.settimeout(remaining)
+        try:
+            if not connection.recv(4096):
+                return
+        except ConnectionResetError:
+            return
+    raise RuntimeError("Android transport did not close after Stop")
+
+
 def check_touch(control, gesture, expected_actions, *coordinates):
     adb("shell", "input", gesture, *(str(value) for value in coordinates))
     touches = [
@@ -370,16 +382,28 @@ def check_playback(video, control, trace, fixtures):
     after = wait_for_color(video, *green, 1, pts)
     expect_control(control, 4, lambda payload: pts < int.from_bytes(payload, "big") <= after)
     check_audio(video, control, trace, audio_packets, generation, 4_000_000)
+    tap_control("Stop session")
+    expect_system_actions(control, 9)
+    expect_closed(video)
+    expect_closed(control)
+    print(json.dumps({"sessionStage": "Stop closed both forwarded sockets"}), flush=True)
     return {"generatedSource": "H.264 320x180", "visibleBeforeHome": True, "visibleAfterReturn": True,
             "sameVideoSocket": True, "tapReleased": True, "dragReleased": True,
             "pauseAndResume": True, "frameAcksBeforeAndAfterHome": True,
             "opus48kStereo": True, "audioTrackWritesBeforeAndAfterHome": True,
             "audioDisableAndEnable": True, "resumeWithoutNewOpusConfig": True,
-            "toolbarMuteAndUnmute": True, "noNewPlaybackWhileMuted": True}
+            "toolbarMuteAndUnmute": True, "noNewPlaybackWhileMuted": True,
+            "stopActionAndTransportClose": True}
 
 
-def check_attempt(trace, fixtures):
-    adb("shell", "am", "force-stop", PACKAGE)
+def check_attempt(trace, fixtures, *, cold):
+    if cold:
+        adb("shell", "am", "force-stop", PACKAGE)
+        prior_process = None
+    else:
+        prior_process = adb("shell", "pidof", PACKAGE)
+        if not prior_process:
+            raise RuntimeError("Android receiver process did not survive Stop")
     trace.reset()
     fixture_id = secrets.token_hex(4)
     port = int(adb("forward", "tcp:0", f"localabstract:scrcpy_{fixture_id}"))
@@ -404,6 +428,8 @@ def check_attempt(trace, fixtures):
             raise RuntimeError("Unexpected phone startup phase order")
         if "foreground-failed" in observed or "transport-failed" in observed:
             raise RuntimeError("Phone reported a startup failure")
+        if prior_process is not None and adb("shell", "pidof", PACKAGE) != prior_process:
+            raise RuntimeError("New stream after Stop did not use the same Android app process")
         return observed, playback
     except (RuntimeError, TimeoutError, OSError, subprocess.SubprocessError, ET.ParseError):
         print(json.dumps({"outcome": "failed", "observedPhases": trace.phases(),
@@ -411,7 +437,6 @@ def check_attempt(trace, fixtures):
         raise
     finally:
         adb("forward", "--remove", f"tcp:{port}")
-        adb("shell", "am", "force-stop", PACKAGE)
 
 
 def main():
@@ -440,13 +465,16 @@ def main():
     try:
         trace.wait_ready()
         for attempt in range(1, 4):
-            observed, playback = check_attempt(trace, fixtures if attempt == 1 else None)
-            print(json.dumps({"attempt": attempt, "phases": observed}), flush=True)
+            cold = attempt != 2
+            observed, playback = check_attempt(trace, fixtures if attempt == 1 else None, cold=cold)
+            print(json.dumps({"attempt": attempt, "cold": cold, "phases": observed}), flush=True)
             if playback is not None:
                 print(json.dumps({"playback": playback}), flush=True)
     finally:
         trace.close()
-    print(json.dumps({"outcome": "passed", "coldAppLaunches": 3, "physicalDevice": False}), flush=True)
+        adb("shell", "am", "force-stop", PACKAGE)
+    print(json.dumps({"outcome": "passed", "coldAppLaunches": 2, "sameProcessLaunchesAfterStop": 1,
+                      "physicalDevice": False}), flush=True)
 
 
 if __name__ == "__main__":

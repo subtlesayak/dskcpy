@@ -23,8 +23,6 @@ public final class AudioPlaybackCapture implements AudioCapture {
 
     private AudioRecord recorder;
     private AudioRecordReader reader;
-    private Object registeredPolicy;
-    private Method unregisterPolicy;
 
     public AudioPlaybackCapture(boolean keepPlayingOnDevice) {
         this.keepPlayingOnDevice = keepPlayingOnDevice;
@@ -92,22 +90,18 @@ public final class AudioPlaybackCapture implements AudioCapture {
             // AudioPolicy audioPolicy = audioPolicyBuilder.build();
             Object audioPolicy = audioPolicyBuilderClass.getMethod("build").invoke(audioPolicyBuilder);
 
-            Method removePolicy = AudioManager.class.getDeclaredMethod("unregisterAudioPolicyAsyncStatic", audioPolicyClass);
-            removePolicy.setAccessible(true);
+            // AudioManager.registerAudioPolicyStatic(audioPolicy);
             Method registerAudioPolicyStaticMethod = AudioManager.class.getDeclaredMethod("registerAudioPolicyStatic", audioPolicyClass);
             registerAudioPolicyStaticMethod.setAccessible(true);
             int result = (int) registerAudioPolicyStaticMethod.invoke(null, audioPolicy);
             if (result != 0) {
                 throw new RuntimeException("registerAudioPolicy() returned " + result);
             }
-            registeredPolicy = audioPolicy;
-            unregisterPolicy = removePolicy;
 
             // audioPolicy.createAudioRecordSink(audioPolicy);
             Method createAudioRecordSinkClass = audioPolicyClass.getMethod("createAudioRecordSink", audioMixClass);
             return (AudioRecord) createAudioRecordSinkClass.invoke(audioPolicy, audioMix);
         } catch (Exception e) {
-            releasePolicy();
             Ln.e("Could not capture audio playback", e);
             throw new AudioCaptureException();
         }
@@ -124,39 +118,15 @@ public final class AudioPlaybackCapture implements AudioCapture {
     @Override
     public void start() throws AudioCaptureException {
         recorder = createAudioRecord();
-        try {
-            recorder.startRecording();
-            reader = new AudioRecordReader(recorder);
-        } catch (RuntimeException e) {
-            stop();
-            throw e;
-        }
+        recorder.startRecording();
+        reader = new AudioRecordReader(recorder);
     }
 
     @Override
     public void stop() {
-        try {
-            if (recorder != null) {
-                recorder.release();
-            }
-        } finally {
-            recorder = null;
-            reader = null;
-            releasePolicy();
-        }
-    }
-
-    private void releasePolicy() {
-        if (registeredPolicy == null) {
-            return;
-        }
-        try {
-            unregisterPolicy.invoke(null, registeredPolicy);
-        } catch (ReflectiveOperationException | RuntimeException e) {
-            Ln.e("Could not unregister audio playback policy", e);
-        } finally {
-            registeredPolicy = null;
-            unregisterPolicy = null;
+        if (recorder != null) {
+            // Will call .stop() if necessary, without throwing an IllegalStateException
+            recorder.release();
         }
     }
 
