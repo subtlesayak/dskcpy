@@ -27,26 +27,26 @@ Mac hosting candidate, see [Build identity and compatible upgrades](doc/artifact
 
 ## Get the app
 
-[**0.1.0 preview — 21 November 2026**](https://github.com/subtlesayak/dskcpy/releases/tag/v0.1.0-preview.20261121)
+[**0.1.0 preview — 2 December 2026**](https://github.com/subtlesayak/dskcpy/releases/tag/v0.1.0-preview.20261202)
 provides prebuilt desktop hosts and a matching Android companion. These are
 preview downloads, not a qualified stable release. No compiler or Node.js setup
 is needed to run the desktop app.
 
 | Platform | Download | Install and run |
 | --- | --- | --- |
-| Android | [Companion APK, version 50003](https://github.com/subtlesayak/dskcpy/releases/download/v0.1.0-preview.20261121/dskcpy-android-50003.apk) | [Android instructions](doc/downloads.md#android) |
-| Mac, Apple silicon | [Mac app ZIP, arm64](https://github.com/subtlesayak/dskcpy/releases/download/v0.1.0-preview.20261121/dskcpy-macos-arm64.zip) | [Mac instructions](doc/downloads.md#mac) |
-| Mac, Intel | [Mac app ZIP, x64](https://github.com/subtlesayak/dskcpy/releases/download/v0.1.0-preview.20261121/dskcpy-macos-x64.zip) | [Mac instructions](doc/downloads.md#mac) |
-| Windows x64 | [Portable app ZIP](https://github.com/subtlesayak/dskcpy/releases/download/v0.1.0-preview.20261121/dskcpy-windows-x64.zip) | [Windows instructions](doc/downloads.md#windows) |
+| Android | [Companion APK, version 50004](https://github.com/subtlesayak/dskcpy/releases/download/v0.1.0-preview.20261202/dskcpy-android-50004.apk) | [Android instructions](doc/downloads.md#android) |
+| Mac, Apple silicon | [Mac app ZIP, arm64](https://github.com/subtlesayak/dskcpy/releases/download/v0.1.0-preview.20261202/dskcpy-macos-arm64.zip) | [Mac instructions](doc/downloads.md#mac) |
+| Mac, Intel | [Mac app ZIP, x64](https://github.com/subtlesayak/dskcpy/releases/download/v0.1.0-preview.20261202/dskcpy-macos-x64.zip) | [Mac instructions](doc/downloads.md#mac) |
+| Windows x64 | [Portable app ZIP](https://github.com/subtlesayak/dskcpy/releases/download/v0.1.0-preview.20261202/dskcpy-windows-x64.zip) | [Windows instructions](doc/downloads.md#windows) |
 | Browser receiver | Open the invitation served by the running desktop host | [Browser setup](doc/browser-receiver.md) |
 
 Read the [package contents, checksums and upgrade limits](doc/downloads.md)
-before replacing a working installation. The preview contains the November 21
-receiver. Current source also includes an installable browser receiver, an
-offline list of saved computers and trusted-HTTPS LAN pairing. Live video,
-audio and input require a connection to the host. See
-[project status](doc/project-status.md#merged-implementation-baseline) for the
-newer source and its verification, or [build from source](#get-the-source).
+before replacing a working installation. The December preview includes the
+installable browser receiver, offline saved computers and improved laptop
+mouse, keyboard and trackpad input. Live video, audio and input require a
+connection to the host. The [November preview](https://github.com/subtlesayak/dskcpy/releases/tag/v0.1.0-preview.20261121)
+remains available.
+
 
 ## What it does
 
