@@ -340,6 +340,11 @@ ephemeral local choices, not remembered identities.
 
 ## Bounded WebCodecs recovery
 
+When the browser lists its WebRTC video codecs and H.264 is absent, the
+receiver can start directly with WebCodecs if the browser exposes its video
+decoder. The receiver still checks the actual stream's H.264 configuration.
+WebCodecs audio depends on the browser's Opus decoding support.
+
 The WebCodecs path checks the host's H.264 profile and stream dimensions before
 allocating a decoder. A hardware decoding error permits one software retry only
 when the browser reports support for the same configuration. Decoder reclamation

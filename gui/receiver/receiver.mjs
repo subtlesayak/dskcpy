@@ -6,7 +6,7 @@ import { createTypingView } from './typing-view.mjs';
 import { createRelativeTrackpad } from './trackpad.mjs';
 import { receiverIsAway } from './lifecycle.mjs';
 import { BROWSER_RESUME_MS, MEDIA_FALLBACK_PROTOCOL, focusGeometry, createTouchScroll, avcCodec, avcParameters, touchPacket, scrollPacket, secondaryClickPacket, takeDecodedTimestamps, fitDisplay, createMediaAcknowledger, needsControlsRow, parseJoinFragment } from './protocol.mjs';
-import { createRtcReceiver } from './rtc.mjs';
+import { createRtcReceiver, preferredBrowserMediaMode } from './rtc.mjs';
 import { createVideoReceiver } from './video.mjs';
 import { createVideoFeedback } from './video-feedback.mjs';
 import { createWindowChooser } from './window-chooser.mjs';
@@ -95,7 +95,7 @@ if (autoToggle) autoToggle.addEventListener('change', () => { autoKeyboard = foc
 if (typeof navigator !== 'undefined') navigator.virtualKeyboard?.addEventListener?.('geometrychange', () => {
   if (autoFeedback && navigator.virtualKeyboard.boundingRect.height > 0) autoFeedback.hidden = true;
 });
-const preferredMode = 'RTCPeerConnection' in window ? 'webrtc' : 'webcodecs';
+const preferredMode = preferredBrowserMediaMode(window);
 const context = canvas.getContext('2d', { alpha: false, desynchronized: true });
 let ws, video, audio, audioContext, videoConfig, configBytes, audioConfig;
 let authenticated = false, header = false, closing = false, paused = false, muted = true, touchEnabled = true;
@@ -607,10 +607,10 @@ async function resumeSession() {
   } finally { probing = false; }
 }
 
-const supported = window.isSecureContext && (preferredMode === 'webrtc'
-  || ('VideoDecoder' in window && 'EncodedVideoChunk' in window));
+const supported = window.isSecureContext && preferredMode !== null;
 $('capability').textContent = supported ? 'Browser video is available. Connect using the computer’s private link.'
-  : 'Use a current browser and the trusted HTTPS link from the computer.';
+  : window.isSecureContext ? 'This browser does not offer an H.264 video decoder.'
+    : 'Use a current browser and the trusted HTTPS link from the computer.';
 if (!supported) $('join').disabled = true;
 
 $('join-form').addEventListener('submit', (event) => {
