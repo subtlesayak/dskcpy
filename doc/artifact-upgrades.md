@@ -34,7 +34,9 @@ installed, uninstalled or modified. For offline comparison, use
 Before distributing a new Android preview, use the APK from the latest published
 dskcpy release as the baseline. In a manual **Verify reverse display** run,
 enter that tag in `previous_android_release` to check the source version before
-compiling. After local signing, check the signed candidate APK as well:
+compiling. The workflow checks that the entered tag is the most recently
+published release with an Android APK, including published previews. After
+local signing, check the signed candidate APK as well:
 
 ```sh
 node tools/check-android-upgrade.mjs \

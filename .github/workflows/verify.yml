@@ -345,8 +345,16 @@ jobs:
             echo 'Enter a published dskcpy release tag.' >&2
             exit 1
           fi
-          if [[ "$(gh release view "$DSKCPY_PREVIOUS_RELEASE" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)" != false ]]; then
-            echo 'Android baseline must be a published release.' >&2
+          latest_baseline=$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" |
+            jq -r '[.[][] | select(.draft == false and .published_at != null
+              and any(.assets[]; .name | test("^dskcpy-android-.*[.]apk$")))] |
+              sort_by(.published_at, .id) | last | .tag_name // empty')
+          if [[ -z "$latest_baseline" ]]; then
+            echo 'No published dskcpy release includes an Android APK.' >&2
+            exit 1
+          fi
+          if [[ "$DSKCPY_PREVIOUS_RELEASE" != "$latest_baseline" ]]; then
+            echo 'Use the most recently published dskcpy release that includes an Android APK.' >&2
             exit 1
           fi
           baseline_dir=$(mktemp -d)
