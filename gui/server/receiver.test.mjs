@@ -247,9 +247,41 @@ test('refused orientation lock keeps fullscreen usable and explains manual rotat
   const h = receiver(t, { portrait: true, lockFails: true });
   await h.$('fullscreen').emit('click');
   assert.equal(h.document.fullscreenElement, h.$('stream-panel'));
-  assert.equal(h.$('orientation-help').hidden, false);
-  assert.match(h.$('orientation-help').textContent, /Turn your phone sideways/);
+  assert.equal(h.$('fullscreen-help').hidden, false);
+  assert.match(h.$('fullscreen-help').textContent, /Turn your phone sideways/);
   h.$('disconnect').emit('click');
+});
+
+test('fullscreen feedback distinguishes failures and keeps the current stream usable', async t => {
+  for (const [category, message] of [
+    ['unsupported', /does not support/],
+    ['blocked', /regular browser tab/],
+    ['activation', /Click or tap/],
+    ['request-failed', /Could not open/],
+  ]) {
+    const h = receiver(t);
+    const panel = h.$('stream-panel'), help = h.$('fullscreen-help');
+    const enter = panel.requestFullscreen;
+    panel.requestFullscreen = async () => { throw new TypeError('sensitive browser detail'); };
+    if (category === 'unsupported') panel.requestFullscreen = undefined;
+    if (category === 'blocked') h.document.fullscreenEnabled = false;
+    if (category === 'activation') h.context.navigator.userActivation = { isActive: false };
+    await h.$('fullscreen').emit('click');
+    assert.equal(help.dataset.category, category);
+    assert.match(help.textContent, message);
+    assert.doesNotMatch(help.textContent, /sensitive browser detail/);
+    assert.equal(help.hidden, false);
+    assert.equal(h.$('control-panels').hidden, false);
+    assert.equal(h.socket.readyState, 1);
+    assert.equal(panel.hidden, false);
+    panel.requestFullscreen = enter;
+    h.document.fullscreenEnabled = true;
+    await h.$('fullscreen').emit('click');
+    assert.equal(h.document.fullscreenElement, panel);
+    assert.equal(help.hidden, true);
+    await h.$('fullscreen').emit('click');
+    h.$('disconnect').emit('click');
+  }
 });
 
 test('show-controls reserves a separate row only when neither letterbox margin fits its hit area', () => {
