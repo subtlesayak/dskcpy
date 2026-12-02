@@ -10,6 +10,7 @@ import subprocess
 import sys
 import threading
 import time
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 PACKAGE = "com.genymobile.scrcpy"
@@ -197,13 +198,17 @@ def generated_audio():
     return packets[0], packets[2:62]
 
 
-def check_audio(video, control, trace, packets, previous_generation, first_pts):
+def send_audio(video, control, packets, first_pts):
     starts_at = time.monotonic()
     for index, packet in enumerate(packets):
         time.sleep(max(0, starts_at + index * AUDIO_PACKET_US / 1_000_000 - time.monotonic()))
         send_packet(video, 8, first_pts + index * AUDIO_PACKET_US, packet)
     last_pts = first_pts + (len(packets) - 1) * AUDIO_PACKET_US
     expect_control(control, 6, lambda payload: int.from_bytes(payload, "big") == last_pts)
+
+
+def check_audio(video, control, trace, packets, previous_generation, first_pts):
+    send_audio(video, control, packets, first_pts)
     deadline = time.monotonic() + 5
     while time.monotonic() < deadline:
         messages = trace.audio()
@@ -214,6 +219,45 @@ def check_audio(video, control, trace, packets, previous_generation, first_pts):
             return generations[-1]
         time.sleep(0.1)
     raise RuntimeError("Android did not report a new audio output generation")
+
+
+def audio_button_center(hierarchy, label):
+    buttons = [
+        node for node in ET.fromstring(hierarchy).iter("node")
+        if node.get("package") == PACKAGE and node.get("content-desc") == label
+        and node.get("enabled") == "true" and node.get("clickable") == "true"
+    ]
+    if len(buttons) != 1:
+        raise RuntimeError("Expected one actionable Android audio control")
+    bounds = re.fullmatch(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", buttons[0].get("bounds", ""))
+    if not bounds:
+        raise RuntimeError("Audio control bounds were unavailable")
+    left, top, right, bottom = map(int, bounds.groups())
+    if left >= right or top >= bottom:
+        raise RuntimeError("Audio control was outside the visible viewport")
+    return str((left + right) // 2), str((top + bottom) // 2)
+
+
+def tap_audio_button(label):
+    dump = "/data/local/tmp/dskcpy-fixture.xml"
+    try:
+        adb("shell", "uiautomator", "dump", dump, timeout=20)
+        position = audio_button_center(adb("shell", "cat", dump), label)
+    finally:
+        adb("shell", "rm", "-f", dump)
+    adb("shell", "input", "tap", *position)
+
+
+def check_mute(video, control, trace, audio_packets, generation):
+    tap_audio_button("Mute phone audio")
+    expect_system_actions(control, 11)
+    audio_before = trace.audio()
+    send_audio(video, control, audio_packets, 2_000_000)
+    if trace.audio() != audio_before:
+        raise RuntimeError("Android audio output restarted while muted")
+    tap_audio_button("Enable phone audio")
+    expect_system_actions(control, 10)
+    return check_audio(video, control, trace, audio_packets, generation, 3_000_000)
 
 
 def screenshot():
@@ -317,18 +361,21 @@ def check_playback(video, control, trace, fixtures):
     send_packet(video, 4, first_audio_pts, audio_head)
     generation = check_audio(video, control, trace, audio_packets, 0, first_audio_pts)
     print(json.dumps({"audioStage": "decoded PCM written before Home"}), flush=True)
+    generation = check_mute(video, control, trace, audio_packets, generation)
+    print(json.dumps({"audioStage": "toolbar mute and unmute verified"}), flush=True)
     adb("shell", "input", "keyevent", "KEYCODE_HOME")
     expect_system_actions(control, 7, 11)
     adb("shell", "am", "start", "-W", "-n", f"{PACKAGE}/.reverse.ReverseDisplayActivity")
     expect_system_actions(control, 8, 10)
     after = wait_for_color(video, *green, 1, pts)
     expect_control(control, 4, lambda payload: pts < int.from_bytes(payload, "big") <= after)
-    check_audio(video, control, trace, audio_packets, generation, 2_000_000)
+    check_audio(video, control, trace, audio_packets, generation, 4_000_000)
     return {"generatedSource": "H.264 320x180", "visibleBeforeHome": True, "visibleAfterReturn": True,
             "sameVideoSocket": True, "tapReleased": True, "dragReleased": True,
             "pauseAndResume": True, "frameAcksBeforeAndAfterHome": True,
             "opus48kStereo": True, "audioTrackWritesBeforeAndAfterHome": True,
-            "audioDisableAndEnable": True, "resumeWithoutNewOpusConfig": True}
+            "audioDisableAndEnable": True, "resumeWithoutNewOpusConfig": True,
+            "toolbarMuteAndUnmute": True, "noNewPlaybackWhileMuted": True}
 
 
 def check_attempt(trace, fixtures):
@@ -358,7 +405,7 @@ def check_attempt(trace, fixtures):
         if "foreground-failed" in observed or "transport-failed" in observed:
             raise RuntimeError("Phone reported a startup failure")
         return observed, playback
-    except (RuntimeError, TimeoutError, OSError, subprocess.SubprocessError):
+    except (RuntimeError, TimeoutError, OSError, subprocess.SubprocessError, ET.ParseError):
         print(json.dumps({"outcome": "failed", "observedPhases": trace.phases(),
                           "audioEvents": trace.audio()}), flush=True)
         raise
@@ -405,5 +452,5 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except (RuntimeError, TimeoutError, OSError, subprocess.SubprocessError):
+    except (RuntimeError, TimeoutError, OSError, subprocess.SubprocessError, ET.ParseError):
         sys.exit("Startup probe failed. See the sanitized phase output.")
