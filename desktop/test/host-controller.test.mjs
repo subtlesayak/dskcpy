@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { HostController, hostPhase, validateInvitation } from '../host-controller.mjs';
+import { browserVideoSettings } from '../video-settings.mjs';
 import { inspectPrivateRoute } from '../private-route.mjs';
 
 const blank = () => ({ running: false, browser: { waiting: false, connected: false } });
@@ -32,6 +33,26 @@ test('one start produces a single private invitation; repeated clicks never repl
   assert.equal(f.counts().invites, 1); assert.equal(f.host.snapshot().phase, 'inviting');
   assert.match(f.host.snapshot().invitation.joinUrl, /^https:\/\/host.test.ts.net:8443\/join\/[a-f0-9]{32}#connect=/);
 });
+test('a quality choice applies to the new invitation and cannot replace an active one', async () => {
+  const f = fixture();
+  const invite = f.backend.invite;
+  const profileRequests = [];
+  f.backend.invite = params => { profileRequests.push(params); return invite(params); };
+  await assert.rejects(f.host.start({ maxSize: 3840 }), /supported video quality/);
+  assert.equal(f.counts().invites, 0);
+
+  await Promise.all([f.host.start('clarity'), f.host.start('balanced')]);
+  assert.deepEqual(profileRequests, [{ mode: 'internet', videoProfile: 'clarity' }]);
+  await f.host.start();
+  assert.equal(profileRequests.length, 1);
+  await f.host.stop();
+  await f.host.start();
+  assert.deepEqual(profileRequests[1], { mode: 'internet' });
+
+  assert.deepEqual(browserVideoSettings('clarity'), { maxSize: 1920, maxFps: 30, bitRateMbps: 12 });
+  assert.deepEqual(browserVideoSettings(), { maxSize: 1600, maxFps: 30, bitRateMbps: 8 });
+});
+
 test('beginner setup identifies the next missing step without starting capture', async () => {
   for (const [change, expected] of [
     [{ runtimeReady: false }, 'installation'], [{ permissions: { screen: false, control: true } }, 'screen-permission'],

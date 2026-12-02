@@ -2,10 +2,11 @@
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const parent = process.parentPort;
-let service, origin, usbDevices, browserSummary;
+let service, origin, usbDevices, browserSummary, browserVideoSettings;
 const startup = (async () => {
   const { createControlService } = await import(pathToFileURL(path.join(__dirname, '../gui/server/service.mjs')).href);
   const { UsbDevices } = await import(pathToFileURL(path.join(__dirname, 'usb-devices.mjs')).href);
+  ({ browserVideoSettings } = await import(pathToFileURL(path.join(__dirname, 'video-settings.mjs')).href));
   ({ browserSummary } = await import(pathToFileURL(path.join(__dirname, 'presentation-state.mjs')).href));
   usbDevices = new UsbDevices();
   service = createControlService({ configuredPort: 0, browserPort: 27180, trustedDevicesPath: process.env.DSKCPY_TRUST_STORE || null });
@@ -57,6 +58,7 @@ parent.on('message', async ({ data }) => {
       case 'invite': {
         const mode = data.args?.mode || 'internet';
         if (!['internet', 'usb'].includes(mode)) throw Error('Invalid connection mode');
+        const settings = browserVideoSettings(data.args?.videoProfile);
         let browserSerial;
         if (mode === 'usb') {
           const result = await api('/api/devices');
@@ -64,7 +66,7 @@ parent.on('message', async ({ data }) => {
           browserSerial = usbDevices.resolve(data.args?.device, result.devices);
         }
         value = await api('/api/browser/invite', { browserTransport: mode, ...(browserSerial ? { browserSerial } : {}),
-          browserClipboard: data.args?.clipboard === true, browserAdaptiveVideo: true, maxSize: 1600, maxFps: 30, bitRateMbps: 8 }); break;
+          browserClipboard: data.args?.clipboard === true, browserAdaptiveVideo: true, ...settings }); break;
       }
       case 'stop': value = await api('/api/stream/stop', {}); break;
       case 'shutdown-if-idle': value = await service.shutdownIfIdle(); break;
