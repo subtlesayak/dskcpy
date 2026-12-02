@@ -105,6 +105,7 @@ jobs:
         run: |
           node desktop/test/browser-media-ui.mjs chromium webrtc
           node desktop/test/browser-media-ui.mjs chromium webcodecs
+          node desktop/test/browser-media-ui.mjs chromium no-native-h264
           node desktop/test/browser-media-ui.mjs webkit webcodecs
           node desktop/test/browser-media-ui.mjs chromium fallback
           node desktop/test/browser-media-ui.mjs chromium connected-fallback

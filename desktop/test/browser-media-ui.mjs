@@ -15,7 +15,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 const engine = process.argv[2] || 'webkit';
 assert.ok(['webkit', 'chromium'].includes(engine), 'Choose webkit or chromium');
 const transport = process.argv[3] || 'webrtc';
-assert.ok(['webrtc', 'webcodecs', 'fallback', 'auto', 'native-only', 'connected-fallback', 'adaptive', 'codec-update'].includes(transport), 'Choose a supported generated-media test transport');
+assert.ok(['webrtc', 'webcodecs', 'fallback', 'auto', 'native-only', 'connected-fallback', 'adaptive', 'codec-update', 'no-native-h264'].includes(transport), 'Choose a supported generated-media test transport');
 const output = path.resolve(`desktop/out/browser-media-${engine}-${transport}`); await mkdir(output, { recursive: true });
 const fixture = await generateMediaFixture({outOfBandParameters:transport==='codec-update',retainSps:transport==='codec-update'});
 const replacement = transport==='codec-update' ? await generateMediaFixture({replacement:true,outOfBandParameters:true}) : null;
@@ -105,6 +105,13 @@ try {
   page = await context.newPage(); page.setDefaultTimeout(10000); page.on('pageerror', e => errors.push(e.message));
   await page.addInitScript(({ transport }) => {
     window.__decoded = {video: 0, audio: 0};
+    if (transport === 'no-native-h264') {
+      const capabilities = RTCRtpReceiver.getCapabilities.bind(RTCRtpReceiver);
+      RTCRtpReceiver.getCapabilities = kind => {
+        const result = capabilities(kind);
+        return kind === 'video' ? { ...result, codecs: result.codecs.filter(codec => codec.mimeType.toLowerCase() !== 'video/h264') } : result;
+      };
+    }
     if (transport === 'native-only') { delete window.VideoDecoder; delete window.EncodedVideoChunk; }
     window.__testSockets = [];
     const NativeSocket = window.WebSocket;
@@ -159,8 +166,13 @@ try {
   report.finalMediaMode = currentMode();
   report.initialSocketStates = await page.evaluate(() => window.__testSockets);
   report.initialRtcStates = await page.evaluate(() => window.__testPeers?.map(p => ({connection: p.connectionState, ice: p.iceConnectionState})) || []);
-  report.fallbackObserved = !['webcodecs','adaptive'].includes(transport) && currentMode() === 'webcodecs';
+  report.fallbackObserved = !['webcodecs','adaptive','no-native-h264'].includes(transport) && currentMode() === 'webcodecs';
   if (transport === 'fallback') assert.equal(report.fallbackObserved, true);
+  if (transport === 'no-native-h264') {
+    assert.equal(currentMode(), 'webcodecs');
+    assert.deepEqual(report.initialSocketStates.map(socket => socket.route), ['/stream']);
+    assert.equal(report.initialRtcStates.length, 0);
+  }
   if (['webrtc', 'native-only','codec-update'].includes(transport)) assert.equal(currentMode(), 'webrtc');
   if (transport === 'native-only') { assert.equal(report.initialSocketStates[0].mediaFallback, false); assert.equal(report.initialSocketStates[0].negotiatedProtocol, ''); }
   if (report.fallbackObserved) {
