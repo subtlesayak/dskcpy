@@ -27,7 +27,7 @@ export function textPacket(text) {
   const result = new Uint8Array(3 + bytes.length); result[0] = 9;
   new DataView(result.buffer).setUint16(1, bytes.length); result.set(bytes, 3); return result;
 }
-function modifiers(event) {
+export function keyboardModifiers(event) {
   return (event.ctrlKey ? 1 : 0) | (event.shiftKey ? 2 : 0) | (event.altKey ? 4 : 0) | (event.metaKey ? 8 : 0);
 }
 
@@ -162,13 +162,13 @@ export function createBrowserKeyboard({ field, send, canSend, contextControls = 
     if (plain && [40,42,76].includes(usage)) { editPreview(usage); return; }
     else if (plain && ['ArrowLeft','ArrowRight'].includes(event.code)) { syncSelection(); movePreview(event.code, event.shiftKey); }
     else if (usage < 224) clearPreview();
-    down.set(event.code, usage); send(keyPacket(0, usage, modifiers(event)));
+    down.set(event.code, usage); send(keyPacket(0, usage, keyboardModifiers(event)));
   });
   field.addEventListener('keyup', event => {
     const usage = down.get(event.code); if (!usage) return;
     event.preventDefault();
     if (!allowed()) { release(); return; }
-    down.delete(event.code); send(keyPacket(1, usage, modifiers(event)));
+    down.delete(event.code); send(keyPacket(1, usage, keyboardModifiers(event)));
   });
   field.addEventListener('compositionstart', () => { composing = true; });
   field.addEventListener('compositionend', event => {

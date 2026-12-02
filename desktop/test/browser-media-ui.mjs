@@ -258,8 +258,11 @@ try {
   const drag = inputs.slice(dragStart).filter(p => p[0] === 3);
   const down = drag.find(p => p[1] === 0), up = drag.find(p => p[1] === 1);
   assert.ok(down && up && up.readUInt32BE(10) > down.readUInt32BE(10), 'drag maps to moved remote coordinates');
-  const beforeScroll = counts.scroll; await page.mouse.wheel(0, 60);
-  await until(() => counts.scroll > beforeScroll, 'wheel packet');
+  const beforeScroll = inputs.length; await page.mouse.wheel(0, 60);
+  await until(() => inputs.slice(beforeScroll).some(p => p[0] === 7 && p.readInt32BE(17) === 60), 'nonzero wheel packet');
+  const beforeKeyboard = inputs.length;
+  await page.keyboard.press('KeyQ');
+  await until(() => inputs.slice(beforeKeyboard).some(p => p[0] === 8 && p[1] === 1 && p.readUInt16BE(2) === 20), 'focused desktop keyboard release');
   assert.equal(touches.size, 0); report.mappedTapMouseDragWheel = true;
   await page.getByRole('button', { name: 'Shortcuts', exact: true }).click();
   await page.getByRole('button', { name: 'Send Tab', exact: true }).click();
