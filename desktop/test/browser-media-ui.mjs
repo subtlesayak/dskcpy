@@ -1,7 +1,7 @@
 import { confirmReceiverAction } from './browser-actions.mjs';
 // Actual browser codecs/RTC with synthetic lavfi media and a fake native input
 // collector. Never starts the real host, reads capture devices or sends OS input.
-import { chromium, webkit } from 'playwright';
+import { chromium, webkit, firefox } from 'playwright';
 import { createBrowserReceiver } from '../../gui/server/browser.mjs';
 import { createRtcMedia } from '../../gui/server/browser-rtc.mjs';
 import { validBrowserInput } from '../../gui/server/browser-protocol.mjs';
@@ -13,14 +13,14 @@ import path from 'node:path';
 import { mkdir, writeFile } from 'node:fs/promises';
 
 const engine = process.argv[2] || 'webkit';
-assert.ok(['webkit', 'chromium'].includes(engine), 'Choose webkit or chromium');
+assert.ok(['webkit', 'chromium', 'firefox'].includes(engine), 'Choose webkit, chromium or firefox');
 const transport = process.argv[3] || 'webrtc';
-assert.ok(['webrtc', 'webcodecs', 'fallback', 'auto', 'native-only', 'connected-fallback', 'adaptive', 'codec-update', 'no-native-h264'].includes(transport), 'Choose a supported generated-media test transport');
+assert.ok(['webrtc', 'webcodecs', 'fallback', 'auto', 'native-only', 'connected-fallback', 'adaptive', 'codec-update', 'no-native-h264', 'firefox-auto-video'].includes(transport), 'Choose a supported generated-media test transport');
 const output = path.resolve(`desktop/out/browser-media-${engine}-${transport}`); await mkdir(output, { recursive: true });
 const fixture = await generateMediaFixture({outOfBandParameters:transport==='codec-update',retainSps:transport==='codec-update'});
 const replacement = transport==='codec-update' ? await generateMediaFixture({replacement:true,outOfBandParameters:true}) : null;
 let activeFixture=fixture;
-const browser = await ({ chromium, webkit })[engine].launch(engine === 'chromium'
+const browser = await ({ chromium, webkit, firefox })[engine].launch(engine === 'chromium'
   ? { headless: true, channel: 'chromium', args: ['--disable-gpu'] } : { headless: true });
 const until = async (condition, label, timeout = 15000) => {
   const deadline = Date.now() + timeout;
@@ -166,7 +166,7 @@ try {
   report.finalMediaMode = currentMode();
   report.initialSocketStates = await page.evaluate(() => window.__testSockets);
   report.initialRtcStates = await page.evaluate(() => window.__testPeers?.map(p => ({connection: p.connectionState, ice: p.iceConnectionState})) || []);
-  report.fallbackObserved = !['webcodecs','adaptive','no-native-h264'].includes(transport) && currentMode() === 'webcodecs';
+  report.fallbackObserved = report.initialSocketStates[0].route === '/stream/webrtc' && currentMode() === 'webcodecs';
   if (transport === 'fallback') assert.equal(report.fallbackObserved, true);
   if (transport === 'no-native-h264') {
     assert.equal(currentMode(), 'webcodecs');
@@ -180,6 +180,24 @@ try {
     assert.equal(report.initialSocketStates.length, 2);
     assert.deepEqual(report.initialSocketStates.map(s => s.codeMessages), [1, 0]);
   }
+  if (transport === 'firefox-auto-video') {
+    report.browserCapabilities = await page.evaluate(async () => {
+      const codecs = window.RTCRtpReceiver?.getCapabilities?.('video')?.codecs?.map(codec => codec.mimeType.toLowerCase()) ?? null;
+      let opusConfigSupported = null;
+      if (typeof window.AudioDecoder?.isConfigSupported === 'function') {
+        try {
+          opusConfigSupported = (await window.AudioDecoder.isConfigSupported({ codec: 'opus', sampleRate: 48000, numberOfChannels: 2 })).supported;
+        } catch { opusConfigSupported = false; }
+      }
+      return { rtcVideoCodecs: codecs, webCodecsVideo: typeof window.VideoDecoder === 'function',
+        webCodecsAudio: typeof window.AudioDecoder === 'function', encodedAudioChunks: typeof window.EncodedAudioChunk === 'function',
+        opusConfigSupported };
+    });
+    if (report.browserCapabilities.rtcVideoCodecs && !report.browserCapabilities.rtcVideoCodecs.includes('video/h264')) {
+      assert.deepEqual(report.initialSocketStates.map(socket => socket.route), ['/stream']);
+      assert.equal(report.initialRtcStates.length, 0);
+    }
+  }
   assert.equal(counts.nativeConnections, 1, 'media recovery retains the original capture');
   report.video = await page.locator(currentMode() === 'webrtc' ? '#rtc-display' : '#display').evaluate(v => {
     const c = document.createElement('canvas'); c.width = 80; c.height = 45;
@@ -188,24 +206,28 @@ try {
     return { width: v.videoWidth ?? v.width, height: v.videoHeight ?? v.height, distinctSampleColors: colors.size, currentTime: v.currentTime };
   });
   assert.ok(report.video.distinctSampleColors > 10, 'generated color pattern is actually decoded');
-  await page.locator('#rtc-display').evaluate(v => v.volume = 0); // No audible tone on the Mac.
-  await page.getByRole('button', { name: 'Audio off', exact: true }).click();
-  await until(() => page.evaluate(async () => {
-    if (window.__decoded.audio > 3) return true;
-    const pc = window.__testPeers?.at(-1); if (!pc) return false;
-    const stats = [...(await pc.getStats()).values()]; return stats.some(s => s.type === 'inbound-rtp' && s.kind === 'audio' && s.bytesReceived > 0);
-  }), currentMode() === 'webrtc' ? 'actual Opus inbound RTP' : 'actual decoded Opus');
-  report.audioDecodeCount = await page.evaluate(() => window.__decoded.audio);
-  if (currentMode() === 'webrtc') report.audioStats = await page.evaluate(async () => {
-    const stats = [...(await window.__testPeers.at(-1).getStats()).values()];
-    return stats.filter(s => s.type === 'inbound-rtp' && s.kind === 'audio').map(s => ({bytesReceived: s.bytesReceived, packetsReceived: s.packetsReceived, totalSamplesReceived: s.totalSamplesReceived}));
-  });
-  const beforeMute = audioSent;
-  await page.getByRole('button', { name: 'Audio on', exact: true }).click(); await until(() => !audioEnabled, 'mute native command');
-  const mutedAt = audioSent; await new Promise(r => setTimeout(r, 150)); assert.equal(audioSent, mutedAt);
-  if (currentMode() === 'webrtc') assert.equal(await page.locator('#rtc-display').evaluate(v => v.muted), true);
-  await page.getByRole('button', { name: 'Audio off', exact: true }).click(); await until(() => audioSent > beforeMute + 3, 'audio resume');
-  report.opusTransportAndMuteResume = true;
+  if (transport === 'firefox-auto-video') {
+    report.audioPlaybackTested = false;
+  } else {
+    await page.locator('#rtc-display').evaluate(v => v.volume = 0); // No audible tone on the Mac.
+    await page.getByRole('button', { name: 'Audio off', exact: true }).click();
+    await until(() => page.evaluate(async () => {
+      if (window.__decoded.audio > 3) return true;
+      const pc = window.__testPeers?.at(-1); if (!pc) return false;
+      const stats = [...(await pc.getStats()).values()]; return stats.some(s => s.type === 'inbound-rtp' && s.kind === 'audio' && s.bytesReceived > 0);
+    }), currentMode() === 'webrtc' ? 'actual Opus inbound RTP' : 'actual decoded Opus');
+    report.audioDecodeCount = await page.evaluate(() => window.__decoded.audio);
+    if (currentMode() === 'webrtc') report.audioStats = await page.evaluate(async () => {
+      const stats = [...(await window.__testPeers.at(-1).getStats()).values()];
+      return stats.filter(s => s.type === 'inbound-rtp' && s.kind === 'audio').map(s => ({bytesReceived: s.bytesReceived, packetsReceived: s.packetsReceived, totalSamplesReceived: s.totalSamplesReceived}));
+    });
+    const beforeMute = audioSent;
+    await page.getByRole('button', { name: 'Audio on', exact: true }).click(); await until(() => !audioEnabled, 'mute native command');
+    const mutedAt = audioSent; await new Promise(r => setTimeout(r, 150)); assert.equal(audioSent, mutedAt);
+    if (currentMode() === 'webrtc') assert.equal(await page.locator('#rtc-display').evaluate(v => v.muted), true);
+    await page.getByRole('button', { name: 'Audio off', exact: true }).click(); await until(() => audioSent > beforeMute + 3, 'audio resume');
+    report.opusTransportAndMuteResume = true;
+  }
   if (transport==='codec-update') {
     assert.notDeepEqual(fixture.configuration,replacement.configuration);
     assert.deepEqual(fixture.parameterSetIds,{sps:[0],pps:[0]});assert.deepEqual(replacement.parameterSetIds,{sps:[1],pps:[1]});
@@ -312,7 +334,7 @@ try {
   assert.equal(counts.nativeConnections, 1, 'reload also retains the same capture');
   report.inputAndReloadAndStop = true; report.counts = counts;
   await writeFile(path.join(output, 'result.json'), JSON.stringify(report, null, 2) + '\n');
-  console.log(`${engine}/${transport}: actual synthetic H.264/Opus receiving, Unicode input, mute, reload and Stop pass.`);
+  console.log(`${engine}/${transport}: generated playback, input, reload and Stop pass.`);
 } catch (error) {
   report.failure = error.message.startsWith('Synthetic browser transition missing:') ? error.message : 'Browser media check failed; inspect local test output.'; report.counts = counts; report.brokerModes = brokerModes;
   if (page) {
