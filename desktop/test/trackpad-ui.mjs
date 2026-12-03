@@ -32,7 +32,13 @@ try { for (const variant of [{ width: 390, height: 844 }, { width: 844, height: 
   const invitation = await receiver.invite('local', { keyboard: true });
   const context = await browser.newContext({ viewport: { width: variant.width, height: variant.height }, hasTouch: true });
   const page = await context.newPage(); page.setDefaultTimeout(6000); page.on('pageerror', e => errors.push(e.message));
-  await page.addInitScript(() => { delete window.RTCPeerConnection; });
+  await page.addInitScript(() => {
+    delete window.RTCPeerConnection;
+    const nativeBufferedAmount = Object.getOwnPropertyDescriptor(WebSocket.prototype, 'bufferedAmount').get;
+    Object.defineProperty(WebSocket.prototype, 'bufferedAmount', {
+      get() { return window.fixtureForceBacklog ? 256 : nativeBufferedAmount.call(this); },
+    });
+  });
   try {
     await page.goto(invitation.url + '#connect=' + invitation.key);
     await page.locator('#stream-panel').waitFor({ state: 'visible' });
@@ -58,6 +64,42 @@ try { for (const variant of [{ width: 390, height: 844 }, { width: 844, height: 
     const speedBounds = await speed.boundingBox(); assert.ok(speedBounds.width >= 44 && speedBounds.height >= 44);
     await page.screenshot({ path: path.join(output, `scroll-speed-${variant.width}-${!!variant.rtl}-${variant.zoom || 1}.png`), fullPage: true });
     await page.locator('#close-options').click();
+    if (variant.width === 390) {
+      const canvas = page.locator('#display');
+      const move = async fractions => canvas.evaluate((target, positions) => {
+        const rect = target.getBoundingClientRect();
+        window.fixtureForceBacklog = true;
+        for (const fraction of positions) target.dispatchEvent(new PointerEvent('pointermove', {
+          pointerType: 'mouse', clientX: rect.left + rect.width * fraction, clientY: rect.top + rect.height / 2,
+        }));
+        return new Promise(resolve => setTimeout(resolve, 80));
+      }, fractions);
+      await move([.25, .5, .75]);
+      assert.equal(inputs.length, 0, 'hover does not enter a backed-up socket');
+      await page.evaluate(() => { window.fixtureForceBacklog = false; });
+      await until(() => inputs.length === 1);
+      assert.equal(inputs[0][0], 7);
+      assert.ok(Math.abs(inputs[0].readUInt32BE(1) - 480) < 2, 'only the latest hover is sent after recovery');
+
+      await move([.25, .5]);
+      const rectangle = await canvas.boundingBox();
+      await page.mouse.click(rectangle.x + rectangle.width * .4, rectangle.y + rectangle.height / 2);
+      await until(() => inputs.length >= 3);
+      assert.deepEqual(inputs.slice(1).map(packet => [packet[0], packet[1]]), [[3, 0], [3, 1]],
+        'click remains ordered without forwarding a stale hover');
+      await page.evaluate(() => { window.fixtureForceBacklog = false; });
+      await canvas.evaluate(() => new Promise(resolve => setTimeout(resolve, 80)));
+      assert.equal(inputs.length, 3, 'discarded hover is not replayed after the click');
+
+      await move([.6]);
+      await canvas.evaluate(target => {
+        target.dispatchEvent(new PointerEvent('pointerleave', { pointerType: 'mouse' }));
+        window.fixtureForceBacklog = false;
+        return new Promise(resolve => setTimeout(resolve, 80));
+      });
+      assert.equal(inputs.length, 3, 'leaving the picture discards a blocked hover');
+      inputs.length = 0;
+    }
     await page.getByRole('button', { name: 'Trackpad mode', exact: true }).click();
     const canvas = page.locator('#display');
     // Trackpad mode exposes helper controls and resizes the stage. The product
@@ -135,7 +177,7 @@ try { for (const variant of [{ width: 390, height: 844 }, { width: 844, height: 
     await until(() => page.locator('#drag-mode').getAttribute('aria-pressed').then(x => x === 'false'));
     await until(() => inputs.at(-1)?.[1] === 3);
     assert.deepEqual(errors, []);
-    results.push({ ...variant, relativePointer: true, oneTap: true, explicitDragRelease: true, twoFingerScroll: true, fractionalScroll: true, scrollSpeedKeyboardControl: true, keyboardAlternative: true, resizeCancelsHold: true, realNativeInput: false });
+    results.push({ ...variant, relativePointer: true, ...(variant.width === 390 ? { hoverBackpressure: true } : {}), oneTap: true, explicitDragRelease: true, twoFingerScroll: true, fractionalScroll: true, scrollSpeedKeyboardControl: true, keyboardAlternative: true, resizeCancelsHold: true, realNativeInput: false });
   } catch(error) {
     console.error(JSON.stringify({variant,error:error.message,inputs:inputs.length,pageErrors:errors,
       state:await page.evaluate(()=>({status:document.querySelector('#status').textContent,error:document.querySelector('#error').textContent,
