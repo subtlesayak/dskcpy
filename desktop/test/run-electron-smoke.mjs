@@ -13,10 +13,12 @@ const resources = path.resolve(process.argv[2] || (process.platform === 'win32' 
 const application = path.join(resources, 'app');
 await readFile(path.join(application, 'desktop/preload.cjs')); // Fail before launching if the assembled bundle is absent.
 const ownedDirectory = await mkdtemp(path.join(os.tmpdir(), 'dskcpy-electron-check-'));
-const result = path.join(ownedDirectory, 'result.json'), fakeNative = path.join(ownedDirectory, process.platform === 'win32' ? 'fake-host.exe' : 'fake-host');
+const result = path.join(ownedDirectory, 'result.json');
+const progress = path.join(ownedDirectory, 'progress');
+const fakeNative = path.join(ownedDirectory, process.platform === 'win32' ? 'fake-host.exe' : 'fake-host');
 if (process.platform === 'win32') await writeFile(fakeNative, await readFile(path.resolve(process.argv[3])));
 else await writeFile(fakeNative, '#!/bin/sh\nif [ "$#" -ne 1 ] || [ "$1" != "--help" ]; then exit 64; fi\nprintf "%s\\n" "--reverse-display --reverse-socket --reverse-keyboard ScreenCaptureKit/VideoToolbox"\n', { mode: 0o755 });
-await writeFile(path.join(ownedDirectory, 'config.json'), JSON.stringify({ application, fakeNative, ownedDirectory, result }));
+await writeFile(path.join(ownedDirectory, 'config.json'), JSON.stringify({ application, fakeNative, ownedDirectory, result, progress }));
 let phase = 'native-fixture-help';
 try {
   const help = await execute(fakeNative, ['--help'], { cwd: ownedDirectory, timeout: 10000, maxBuffer: 65536,
@@ -36,7 +38,8 @@ try {
 } catch (error) {
   let record;
   try { record = JSON.parse(await readFile(result, 'utf8')); } catch {}
-  const failure = smokeFailure(record, error, phase);
+  const lastStage = await readFile(progress, 'utf8').catch(() => null);
+  const failure = smokeFailure(record, error, phase, lastStage);
   await mkdir('desktop/out/runtime-verification', { recursive: true });
   await writeFile('desktop/out/runtime-verification/electron-smoke-failure.json', JSON.stringify(failure, null, 2) + '\n');
   console.error('Hidden Electron runtime check failed: ' + JSON.stringify(failure));
