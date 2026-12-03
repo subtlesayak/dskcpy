@@ -1,0 +1,92 @@
+---
+name: Diagnose WebKit presentation startup
+'on':
+  push:
+    branches:
+    - codex/webkit-presentation-diagnostics
+permissions:
+  contents: read
+jobs:
+  browser-media-macos:
+    runs-on: xcode-27
+    timeout-minutes: 20
+    env:
+      ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+      PLAYWRIGHT_BROWSERS_PATH: desktop/.browsers
+    steps:
+    - uses: actions/checkout@v6
+      with:
+        fetch-depth: 2
+        persist-credentials: false
+    - name: Verify isolated fixture scope and runner
+      run: |
+        test "$(git rev-parse HEAD^)" = e5940153afe1542e813675badd5ad0835b1ad801
+        test "$(uname -m)" = arm64
+        sw_vers -productVersion
+        printf '%s\n' .github/workflows/webkit-presentation-diagnostics.yml desktop/test/presentation-ui.mjs > /tmp/dskcpy-expected-diagnostic-paths
+        git diff --name-only HEAD^ HEAD | diff - /tmp/dskcpy-expected-diagnostic-paths
+    - uses: actions/setup-node@v4
+      with:
+        node-version: '24'
+    - run: npm ci --prefix gui --ignore-scripts
+    - run: npm ci --prefix desktop --ignore-scripts
+    - name: Build the host view for generated presentation status checks
+      working-directory: gui
+      run: node node_modules/vite/bin/vite.js build --config vite.desktop.config.ts
+    - name: Install synthetic-media test tools
+      run: |
+        brew install ffmpeg
+        node desktop/node_modules/playwright/cli.js install chromium webkit
+    - name: Decode generated media with real browser engines
+      run: |
+        node desktop/test/browser-media-ui.mjs chromium webrtc
+        node desktop/test/browser-media-ui.mjs chromium webcodecs
+        node desktop/test/browser-media-ui.mjs chromium no-native-h264
+        node desktop/test/browser-media-ui.mjs webkit webcodecs
+        node desktop/test/browser-media-ui.mjs chromium fallback
+        node desktop/test/browser-media-ui.mjs chromium connected-fallback
+        node desktop/test/browser-media-ui.mjs chromium native-only
+        node desktop/test/browser-media-ui.mjs webkit auto
+        node desktop/test/browser-media-ui.mjs chromium adaptive
+        node desktop/test/browser-media-ui.mjs chromium codec-update
+        node desktop/test/video-preference-ui.mjs webkit
+        node desktop/test/typing-view-ui.mjs chromium
+        node desktop/test/typing-view-ui.mjs webkit
+        node desktop/test/typing-view-ui.mjs chromium geometry
+        node desktop/test/typing-view-ui.mjs webkit geometry
+        node desktop/test/window-switch-ui.mjs chromium
+        node desktop/test/window-switch-ui.mjs webkit
+        node desktop/test/window-audio-ui.mjs chromium
+        node desktop/test/window-audio-ui.mjs webkit
+        node desktop/test/presentation-ui.mjs chromium
+        node desktop/test/presentation-ui.mjs webkit
+        node desktop/test/host-presentation-ui.mjs chromium
+        node desktop/test/host-presentation-ui.mjs webkit
+        node desktop/test/remembered-network.mjs webkit revoke
+        node desktop/test/remembered-network.mjs webkit expiry
+        node desktop/test/remembered-network.mjs webkit active-expiry
+        node desktop/test/paired-computers-ui.mjs webkit
+    - name: Repeat WebKit presentation without dropping coverage
+      run: |
+        mv desktop/out/presentation-webkit desktop/out/presentation-webkit-full
+        for repetition in 1 2 3; do
+          status=0
+          node desktop/test/presentation-ui.mjs webkit || status=$?
+          mv desktop/out/presentation-webkit "desktop/out/presentation-webkit-repeat-$repetition"
+          if [ "$status" -ne 0 ]; then exit "$status"; fi
+        done
+    - name: Preserve sanitized synthetic-media results
+      if: always()
+      uses: actions/upload-artifact@v7
+      with:
+        name: synthetic-browser-media
+        path: |
+          desktop/out/browser-media-*/
+          desktop/out/video-preference-ui-*/
+          desktop/out/window-switch-*/
+          desktop/out/typing-view-*/
+          desktop/out/window-audio-*/
+          desktop/out/presentation-*/
+          desktop/out/host-presentation-*/
+          desktop/out/remembered-network-*/
+        if-no-files-found: ignore

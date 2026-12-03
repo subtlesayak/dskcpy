@@ -6,6 +6,7 @@ import { browserJoinUrl } from '../../gui/receiver/protocol.mjs';
 import { generateMediaFixture, mediaPacket } from './media-fixture.mjs';
 import { confirmReceiverAction } from './browser-actions.mjs';
 import { once } from 'node:events';
+import { setTimeout as delay } from 'node:timers/promises';
 import net from 'node:net';
 import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -25,6 +26,45 @@ const decodedFrames = page => page.evaluate(async () => {
   return [...(await peer.getStats()).values()].filter(value => value.type === 'inbound-rtp' && value.kind === 'video')
     .reduce((count, value) => count + (value.framesDecoded || 0), 0);
 });
+const pictureDiagnostics = page => page?.evaluate(async () => {
+  const status = document.querySelector('#status')?.textContent;
+  const knownStatus = {
+    'Not connected': 'idle',
+    'Authenticating…': 'authenticating',
+    'Connected · waiting for video': 'waiting-for-video',
+    'Trying another video method…': 'trying-fallback',
+    'Restoring browser video…': 'restoring-video',
+    'Reconnecting…': 'reconnecting',
+    'Paused while away': 'paused-while-away',
+    Streaming: 'streaming',
+  };
+  const video = document.querySelector('#rtc-display');
+  const peer = window.__testPeers?.at(-1);
+  const reports = peer && await Promise.race([
+    peer.getStats().catch(() => null),
+    new Promise(resolve => setTimeout(resolve, 500, null)),
+  ]);
+  const inboundVideo = reports && [...reports.values()]
+    .filter(report => report.type === 'inbound-rtp' && (report.kind ?? report.mediaType) === 'video')
+    .map(report => ({
+      packetsReceived: report.packetsReceived ?? null,
+      framesReceived: report.framesReceived ?? null,
+      framesDecoded: report.framesDecoded ?? null,
+      keyFramesDecoded: report.keyFramesDecoded ?? null,
+    }));
+  return {
+    status: knownStatus[status] ?? 'other',
+    errorVisible: Boolean(document.querySelector('#error')?.textContent),
+    visibility: document.visibilityState,
+    video: video && { hidden: video.hidden, paused: video.paused, readyState: video.readyState,
+      hasStream: Boolean(video.srcObject), errorCode: video.error?.code ?? null },
+    peerCount: window.__testPeers?.length ?? 0,
+    peer: peer && { connection: peer.connectionState, ice: peer.iceConnectionState, signaling: peer.signalingState },
+    inboundVideo,
+    webCodecsDecodedFrames: window.__testDecodedFrames ?? 0,
+    webCodecsErrors: window.__testDecoderErrors ?? 0,
+  };
+}).catch(() => null);
 try {
  for (const variant of [{ width: 390, height: 844 }, { width: 844, height: 390 }, { width: 320, height: 700, rtl: true }, { width: 640, height: 780, zoom: 2 }, {width:390,height:844,pointerButtons:false}]) {
   let native, pending = Buffer.alloc(0), nativeCalls = 0, frames = 0, acks = 0, pointerDowns = 0, scrolls = 0, typed = '';
@@ -67,11 +107,19 @@ try {
     await pictureContext.addInitScript(() => {
       Object.defineProperty(navigator, 'clipboard', { value: { writeText: async value => { window.__testControllerLink = value; } } });
       window.__testDecodedFrames = 0;
+      window.__testDecoderErrors = 0;
       window.__testPeers = [];
       if (window.RTCPeerConnection) { const Original = RTCPeerConnection; window.RTCPeerConnection = class extends Original { constructor(...args) { super(...args); window.__testPeers.push(this); } }; }
       if (window.VideoDecoder) {
         const Original = VideoDecoder;
-        window.VideoDecoder = class extends Original { constructor(init) { super({ ...init, output: frame => { window.__testDecodedFrames++; init.output(frame); } }); } };
+        window.VideoDecoder = class extends Original {
+          constructor(init) {
+            super({ ...init,
+              output: frame => { window.__testDecodedFrames++; init.output(frame); },
+              error: error => { window.__testDecoderErrors++; init.error(error); },
+            });
+          }
+        };
       }
     });
     await controllerContext.addInitScript(() => {
@@ -229,7 +277,12 @@ try {
       cancelEndPreservedSession: true, separateEndPresentation: true, endedControllerStatusRecovery: true, confirmedStop: true,
       nativeCalls, generatedFrames: frames, generatedAcks: acks, physicalDevice: false, castingQualified: false });
   } catch (error) {
+    const initialPicture = error.message === 'Presentation fixture: initial generated picture'
+      ? { nativeCalls, generatedFrames: frames, generatedAcks: acks, pendingFrames: pendingVideo.size,
+        browser: await Promise.race([pictureDiagnostics(picture), delay(1000, null, { ref: false })]) }
+      : undefined;
     await writeFile(path.join(output, 'failure.json'), JSON.stringify({ variant, error: String(error.message).replace(/#controller=[A-Za-z0-9_-]+/g, '#controller=[redacted]'), errors,
+      initialPicture,
       state: controller ? await controller.evaluate(() => ({ status: document.querySelector('#controller-status')?.textContent, error: document.querySelector('#controller-error')?.textContent })).catch(() => null) : null }, null, 2));
     if (controller) await controller.screenshot({ path: path.join(output, 'failure.png'), fullPage: true }).catch(() => {});
     throw Error(String(error.message).replace(/#(?:controller|connect)=[A-Za-z0-9_-]+/g, '#invitation=[redacted]'));
