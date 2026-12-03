@@ -103,3 +103,35 @@ artifact. No developer signing, notarization, installation or release
 publication is performed. A successful link/deployment scan is **not** proof of
 clean-machine macOS 13 compatibility. Test each declared OS, permissions and
 physical media/input before describing it as a supported portable release.
+
+## Rehearse a Windows installer rollback
+
+The [disposable Windows workflow](https://github.com/subtlesayak/dskcpy/actions/runs/47094913251)
+tested the 2 December development installer as a baseline for the 3 December
+candidate. It verified the installed payloads and checked that a synthetic
+profile survived upgrade, reinstall, uninstall and rollback.
+
+Use `desktop/test/windows-installer-smoke.ps1` on a disposable GitHub-hosted
+Windows runner. The normal CI invocation exercises one development installer.
+For a cross-version rehearsal, also supply the older installer directory, its
+exact source commit and that source checkout's bundle verifier. If the
+candidate installer was built from another checkout, supply its commit and
+verifier as well.
+
+```powershell
+./desktop/test/windows-installer-smoke.ps1 `
+    -InstallerDirectory $candidateInstallerDirectory `
+    -ExpectedCandidateSource $candidateCommit `
+    -CandidateVerifier $candidateVerifier `
+    -BaselineInstallerDirectory $baselineInstallerDirectory `
+    -ExpectedBaselineSource $baselineCommit `
+    -BaselineVerifier $baselineVerifier `
+    -ResultPath $receiptPath
+```
+
+Each directory must contain the per-user development installer and its
+digest receipt. The fixture uninstalls the candidate before reinstalling the
+baseline, then verifies that the same synthetic profile marker is still
+present. The receipt identifies the installer versions and digests, the
+rollback method and the checks that ran. Physical installation and real
+profile compatibility remain separate checks.
