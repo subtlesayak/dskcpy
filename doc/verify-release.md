@@ -1,6 +1,24 @@
-# Verify release signatures
+# Verify downloads
 
-All releases are signed using Romain Vimont's [GPG key] ([raw]):
+## dskcpy development previews
+
+Download the package and `SHA256SUMS.txt` from the same dskcpy GitHub release.
+Follow the [platform checksum steps](downloads.md#verify-the-download) and compare
+the full hash next to your package's filename. The release's `BUILDINFO.json`
+records the source revision, artifact identities and test results.
+
+The 21 November and 2 December dskcpy previews provide a checksum list without a
+detached GPG signature. Comparing a checksum establishes whether the downloaded
+bytes match that list. The Android companion uses the project's development
+signer. Desktop preview packages lack production signing, and Mac previews
+also lack notarization. See [Android upgrade identity](artifact-upgrades.md#check-an-android-artifact)
+before replacing an installed companion.
+
+## Upstream scrcpy releases
+
+Upstream scrcpy signs its release checksums using Romain Vimont's [GPG key] ([raw]).
+Use that key with the checksum list and detached signature from the upstream
+scrcpy release.
 
 [GPG key]: https://blog.rom1v.com/about/#gpg-key
 [raw]: https://blog.rom1v.com/keys/rom1v.asc
@@ -18,7 +36,7 @@ sub   rsa4096 2021-03-15 [A] [expires: 2030-05-14]
       1782 0F23 CB1D 1921 5572  6FAD 0F0B 58E1 3784 09AA
 ```
 
-## Import the key
+### Import the upstream key
 
 ```bash
 # import the key
@@ -31,7 +49,7 @@ gpg --keyserver hkps://keys.openpgp.org --recv-keys 456958E85A185DD5C2D1E4E80C82
 gpg --fingerprint 456958E85A185DD5C2D1E4E80C822B298461FA03
 ```
 
-## Verify releases
+### Verify upstream signatures
 
 For each release, two additional files are published:
  - `SHA256SUMS.txt`: the SHA-256 checksums
