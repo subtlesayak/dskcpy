@@ -133,6 +133,18 @@ function Assert-Installed($Expected, [string] $Verifier) {
     }
 }
 
+function Remove-FixtureInstallation {
+    Invoke-Installer $uninstaller '/currentuser /S'
+    if ((Test-Path -LiteralPath $installation) -or
+        @(Get-HostRegistration (@($userRoot) + $machineRoots)).Count -ne 0 -or
+        @($shortcuts | Where-Object { Test-Path -LiteralPath $_ }).Count -ne 0) {
+        throw 'Uninstall left the app directory, registry entry or shortcuts.'
+    }
+    if ((Get-Content -LiteralPath $marker -Raw) -ne $markerValue) {
+        throw 'Uninstall did not retain the fixture profile.'
+    }
+}
+
 try {
     # NSIS requires an unquoted absolute /D value as the final argument.
     $first = if ($baseline) { $baseline } else { $candidate }
@@ -156,14 +168,15 @@ try {
         throw 'Reinstall did not retain the fixture profile.'
     }
 
-    Invoke-Installer $uninstaller '/currentuser /S'
-    if ((Test-Path -LiteralPath $installation) -or
-        @(Get-HostRegistration (@($userRoot) + $machineRoots)).Count -ne 0 -or
-        @($shortcuts | Where-Object { Test-Path -LiteralPath $_ }).Count -ne 0) {
-        throw 'Uninstall left the app directory, registry entry or shortcuts.'
-    }
-    if ((Get-Content -LiteralPath $marker -Raw) -ne $markerValue) {
-        throw 'Uninstall did not retain the fixture profile.'
+    Remove-FixtureInstallation
+    if ($baseline) {
+        # Reinstall the older release only after removing the newer app.
+        Invoke-Installer $baseline.File "/S /D=$installation"
+        Assert-Installed $baseline $BaselineVerifier
+        if ((Get-Content -LiteralPath $marker -Raw) -ne $markerValue) {
+            throw 'Rollback to the older installer did not retain the fixture profile.'
+        }
+        Remove-FixtureInstallation
     }
 
     [ordered]@{
@@ -182,6 +195,9 @@ try {
         profileRetainedAfterUninstall = $true
         crossVersionUpgradeTested = [bool] $baseline
         profileRetainedAfterCrossVersionUpgrade = [bool] $baseline
+        installerRollbackTested = [bool] $baseline
+        profileRetainedAfterRollback = [bool] $baseline
+        rollbackMethod = if ($baseline) { 'uninstall-then-install-baseline' }
         physicalInstallQualified = $false
     } | ConvertTo-Json | Set-Content -LiteralPath $ResultPath -Encoding utf8
 } finally {

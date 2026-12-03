@@ -64,7 +64,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Baseline installer compilation failed.' }
           node desktop/package-windows-installer.mjs --development (Join-Path $root 'candidate/win-unpacked/resources') (Join-Path $root 'new-setup')
           if ($LASTEXITCODE -ne 0) { throw 'Candidate installer compilation failed.' }
-      - name: Verify upgrade, reinstall, uninstall and synthetic profile retention
+      - name: Verify upgrade, reinstall, uninstall, rollback and synthetic profile retention
         shell: pwsh
         timeout-minutes: 10
         run: |
