@@ -1,6 +1,6 @@
 # Platform support and physical testing
 
-Updated 2 December 2026. Start with the [Mac host guide](macos-host.md),
+Updated 3 December 2026. Start with the [Mac host guide](macos-host.md),
 [Windows host guide](windows-host.md) or [browser receiver guide](browser-receiver.md).
 USB and LAN need no dskcpy account. Network browser sessions use trusted HTTPS
 and a private route to the host.
@@ -11,6 +11,7 @@ and a private route to the host.
 | --- | --- |
 | [2 December preview](https://github.com/subtlesayak/dskcpy/releases/tag/v0.1.0-preview.20261202), tag source `31f751ac`, Android `50004` | Eight hosted jobs passed on the release tree. Apple silicon, Intel Mac, Windows x64 and the Android APK have published checksums and build receipts. The desktop apps lack production signing, and the Mac apps are unnotarized. |
 | [2 December merged source](https://github.com/subtlesayak/dskcpy/commit/6014a6b4006a02061420ee16ee09dbb17496a682), `6014a6b4` | Adds Host quality presets and live receiver frame-rate and bitrate controls after the preview. See the [test run for this revision](https://github.com/subtlesayak/dskcpy/actions/runs/46892322349). |
+| [3 December verification](https://github.com/subtlesayak/dskcpy/actions/runs/47045633556), master `34c151a7` | All eight hosted jobs passed. Covers post-preview pairing recovery and fullscreen fixture changes. |
 | [2 December local Mac input test](testing/mac/README.md#2-december-laptop-input), base `d3ba64c3` with two receiver files updated | On a physical laptop, direct typing and two-finger scrolling worked after reconnecting to the test Mac. |
 | [Development installer checks](https://github.com/subtlesayak/dskcpy/actions/runs/46837580535/attempts/2), CI source `bc9aa72e`, merged in [PR #73](https://github.com/subtlesayak/dskcpy/pull/73) | Native CI compiled the unsigned Windows x64 installer and verified the Intel and Apple-silicon disk images. Physical installation, upgrade, rollback and permission retention remain open. |
 | [21 November preview](https://github.com/subtlesayak/dskcpy/releases/tag/v0.1.0-preview.20261121), source `ed8d33ef`, Android `50003` | Eight hosted jobs passed. Published as a development preview. |
@@ -24,6 +25,22 @@ in separate three-second loopback samples. Both routes also passed Unicode
 input, mute, reload and Stop with a simulated native host. This records
 browser decode and session behavior. Physical capture, network performance and
 sustained 60 FPS on a 4K display still need testing.
+
+## Post-preview candidate, 3 December
+
+[Hosted verification](https://github.com/subtlesayak/dskcpy/actions/runs/47045633556)
+ran on master `34c151a7fc5f34778a52304e3130691e1aab95aa`. The local
+Apple-silicon bundle came from `cd0c73a7311208a5ae6116a2893c8bc451eb8f52`.
+Only two browser test files changed between these revisions. The unsigned local
+development image has SHA-256
+`1b41468110cc6d2806345aa919937875c27e5d1a3cbe99b9b7503a2c0d90d9ba`.
+
+| Area | Verified evidence | Remaining checks |
+| --- | --- | --- |
+| Hosted Mac and Windows packages | Both Apple silicon and Intel passed native tests, address and undefined-behavior sanitizers, unsigned app assembly, hidden Electron startup, ZIP readback and development image verification. Windows passed native and GUI checks, portable package inspection and development installer compilation. | Verify physical installation, permissions, media and control on each exact package. |
+| Apple-silicon development image | The staged app matched 5,775 inventory entries. All 16 binary deployment declarations fit the macOS 13.0 target. The compressed image expanded byte-for-byte to the original HFS+ image. A temporary bundle rollback preserved synthetic pairing data, including a revoked pairing. | Inspect the image in Finder, then test install, repeat launch, upgrade with existing permissions and rollback on real hardware. |
+| Browser receiver | Hosted Chromium and WebKit passed generated H.264 and Opus, media fallback, input, presentation, pairing and recovery fixtures. Linux Firefox passed generated media using WebCodecs. The local packaged receiver also decoded generated video and audio in every sampled interval across separate three-minute WebRTC and WebCodecs runs. | Test desktop audio and capture, actual touch and keyboard input, Safari on iPhone and iPad, and USB, direct LAN and private VPN separately. |
+| Android companion | The exact-source job passed 118 tests in 19 suites and produced the aligned, unsigned `50004` APK and matching standalone server. The packaged APK declares target SDK 36. | Before distributing a new companion, raise the version above the published `50004`, sign with the compatible lineage and test the upgrade and USB and wireless startup on a physical device. |
 
 ## Local combined candidate, 2 December
 
