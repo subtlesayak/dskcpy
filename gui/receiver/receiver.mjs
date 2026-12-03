@@ -615,17 +615,27 @@ presentationUI = createPresentationUI({ document, window, navigator, location,
   },
 });
 
+function reconnectTimedOut() {
+  // Give up locally. The host still owns the retained session and its expiry.
+  $('error').textContent = 'Automatic reconnect timed out. Request a new stream or connect with a new invitation.';
+  disconnect({ keepSession: true });
+}
 async function resumeSession() {
   if (away() || ws || probing || !supported || !resumeAllowed) return;
+  const remaining = resumeDeadline ? resumeDeadline - performance.now() : BROWSER_RESUME_MS;
+  if (remaining <= 0) { reconnectTimedOut(); return; }
   probing = true;
   const mine = generation;
   try {
-    const response = await fetch('/stream/session', { credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.timeout(5000) });
+    const timeout = Math.min(5000, Math.ceil(remaining));
+    const response = await fetch('/stream/session', { credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.timeout(timeout) });
+    if (sessionExpected && response.status >= 500) throw Error('Could not reach the computer.');
     const sessionInfo = response.ok ? await response.json() : {};
     const available = sessionInfo.resumable;
     if (mine !== generation || ws || away()) return;
+    if (resumeDeadline && performance.now() >= resumeDeadline) { reconnectTimedOut(); return; }
     if (available) {
-      sessionExpected = true; resumeDeadline ||= Date.now() + BROWSER_RESUME_MS;
+      sessionExpected = true; resumeDeadline ||= performance.now() + BROWSER_RESUME_MS;
       $('error').textContent = ''; connect(null, sessionInfo.mediaMode || preferredMode);
     } else {
       if (sameCaptureRecovery) {
@@ -639,8 +649,12 @@ async function resumeSession() {
     if (mine === generation) $('error').textContent = error.message || 'Could not reconnect. Check the private connection.';
     if (mine === generation && [400, 403].includes(error.status)) { sessionExpected = false; fail(error.message); return; }
     if (mine === generation && (sessionExpected || error.status === 409)) {
+      const now = performance.now();
+      resumeDeadline ||= now + BROWSER_RESUME_MS;
+      const retryRemaining = resumeDeadline - now;
+      if (retryRemaining <= 0) { reconnectTimedOut(); return; }
       $('status').textContent = 'Reconnecting…';
-      retryTimer = setTimeout(resumeSession, 1500);
+      retryTimer = setTimeout(resumeSession, Math.min(1500, retryRemaining));
     }
   } finally { probing = false; }
 }
@@ -678,8 +692,12 @@ function connect(key = null, requestedMode = preferredMode) {
   ws = socket; socket.binaryType = 'arraybuffer';
   // A resumed capture may still be draining its previous native process. Keep
   // this attempt bounded and inside the original five-minute resume deadline.
-  const connectionWait = !key && sessionExpected ? Math.min(30000, Math.max(1000, resumeDeadline - Date.now())) : 15000;
-  const timeout = connectionTimer = setTimeout(() => { if (mine === generation && !document.hidden && !paused && !requestMediaFallback()) fail('Connection timed out. Check the desktop invitation and receiver address.'); }, connectionWait);
+  const connectionWait = !key && sessionExpected ? Math.min(30000, Math.max(1, Math.ceil(resumeDeadline - performance.now()))) : 15000;
+  const timeout = connectionTimer = setTimeout(() => {
+    if (mine !== generation || document.hidden || paused) return;
+    if (resumeDeadline && performance.now() >= resumeDeadline) reconnectTimedOut();
+    else if (!requestMediaFallback()) fail('Connection timed out. Check the desktop invitation and receiver address.');
+  }, connectionWait);
   function requestMediaFallback() {
     if (mine !== generation || !authenticated || !fallbackNegotiated || !canFallback || mediaMode !== 'webrtc'
         || socket !== ws || socket.readyState !== WebSocket.OPEN) return false;
@@ -724,7 +742,7 @@ function connect(key = null, requestedMode = preferredMode) {
     if (captureRestart || mediaFallback || windowSwitch) { hideKeyboard(); fitCanvas(); }
     if (mediaFallback) { sameCaptureRecovery = true; muted = true; setRailLabel('audio', audioLabel('off')); $('audio').setAttribute('aria-pressed', 'false'); $('audio').setAttribute('aria-label', audioLabel('off')); }
     if (sessionExpected && ![1000, 1008, 4000, 4002].includes(event.code) && (event.code !== 1005 || mediaFallback || windowSwitch)) {
-      resumeDeadline ||= Date.now() + BROWSER_RESUME_MS;
+      resumeDeadline ||= performance.now() + BROWSER_RESUME_MS;
       $('status').textContent = document.hidden ? 'Paused while away' : windowSwitch ? 'Switching window…' : captureRestart ? 'Restoring the computer display…' : mediaFallback ? 'Restoring browser video…' : 'Reconnecting…';
       retryTimer = setTimeout(resumeSession, 250);
     } else {
@@ -1054,7 +1072,7 @@ function updatePause() {
   if (!away() && !paused) video?.resume();
   ws.send(away() ? 'suspend' : 'resume');
   action(paused || away() ? 7 : 8);
-  if (away()) resumeDeadline ||= Date.now() + BROWSER_RESUME_MS;
+  if (away()) resumeDeadline ||= performance.now() + BROWSER_RESUME_MS;
   else resumeDeadline = 0;
   // A resumed socket can receive its cached header while the host session is
   // still suspended. Its initial mute command is then deliberately ignored.

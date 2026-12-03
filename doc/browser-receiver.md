@@ -216,7 +216,10 @@ Android receiver.
   same browser to the existing native stream. No old video frames are replayed.
   After five minutes away, the session ends. A new session needs an eligible
   remembered-browser reconnect or a new invitation. A network failure may take up
-  to ten seconds to detect before this grace period starts.
+  to ten seconds to detect before this grace period starts. If the host stays
+  unreachable, automatic reconnect stops when the receiver's five-minute retry
+  window ends. A gateway outage within that window can reuse the same approved
+  stream when the host comes back.
 - Resume uses a separate, host-only, HttpOnly, SameSite=Strict cookie scoped to
   the receiver connection path (Secure over HTTPS). The connection code is never
   saved. The cookie cannot start a new capture: it only reattaches the browser to
