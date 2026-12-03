@@ -11,6 +11,7 @@ and a private route to the host.
 | --- | --- |
 | [2 December preview](https://github.com/subtlesayak/dskcpy/releases/tag/v0.1.0-preview.20261202), tag source `31f751ac`, Android `50004` | Eight hosted jobs passed on the release tree. Apple silicon, Intel Mac, Windows x64 and the Android APK have published checksums and build receipts. The desktop apps lack production signing, and the Mac apps are unnotarized. |
 | [2 December merged source](https://github.com/subtlesayak/dskcpy/commit/6014a6b4006a02061420ee16ee09dbb17496a682), `6014a6b4` | Adds Host quality presets and live receiver frame-rate and bitrate controls after the preview. See the [test run for this revision](https://github.com/subtlesayak/dskcpy/actions/runs/46892322349). |
+| [3 December hover verification](https://github.com/subtlesayak/dskcpy/actions/runs/47062382763/attempts/2), merged source `032fc258` | Eight hosted jobs passed. The receiver keeps just the newest pending hover when its browser socket is backed up. |
 | [3 December verification](https://github.com/subtlesayak/dskcpy/actions/runs/47045633556), master `34c151a7` | All eight hosted jobs passed. Covers post-preview pairing recovery and fullscreen fixture changes. |
 | [2 December local Mac input test](testing/mac/README.md#2-december-laptop-input), base `d3ba64c3` with two receiver files updated | On a physical laptop, direct typing and two-finger scrolling worked after reconnecting to the test Mac. |
 | [Development installer checks](https://github.com/subtlesayak/dskcpy/actions/runs/46837580535/attempts/2), CI source `bc9aa72e`, merged in [PR #73](https://github.com/subtlesayak/dskcpy/pull/73) | Native CI compiled the unsigned Windows x64 installer and verified the Intel and Apple-silicon disk images. Physical installation, upgrade, rollback and permission retention remain open. |
@@ -18,6 +19,13 @@ and a private route to the host.
 
 Check the [project status](project-status.md) for exact source and verification
 details. Each physical result below applies to its recorded build and device.
+
+A Chromium fixture on `032fc258`'s tested tree simulated one second of
+browser WebSocket backlog. The earlier receiver sent 60 hover packets during
+that interval. The updated receiver held them and sent one position when the
+backlog cleared. The fixture measures browser queuing. The
+[physical Edge comparison](https://github.com/subtlesayak/dskcpy/issues/81)
+still needs matched host and receiver tests.
 
 On merged source `6014a6b4`, headless Chromium received generated 3840×2160
 H.264 targeting 60 FPS. It decoded 168 WebRTC frames and 165 WebCodecs frames
