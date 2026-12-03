@@ -40,10 +40,11 @@ On Windows PowerShell:
 Get-FileHash .\dskcpy-windows-x64.zip -Algorithm SHA256
 ```
 
-A checksum verifies file integrity against the published list. It does not make
-an unsigned desktop publisher verified or establish physical-device support.
-`BUILDINFO.json` records source identity, component hashes and actual checks.
-Third-party notices remain in the packages and accompanying release records.
+A matching checksum verifies that the downloaded bytes match the published
+list. `BUILDINFO.json` records source identity, component hashes and actual
+checks. See [release verification and signing](verify-release.md#dskcpy-development-previews)
+for the preview's signing status. Third-party notices remain in the packages
+and accompanying release records.
 
 ## Mac
 
@@ -101,10 +102,11 @@ a phone browser, and different from upstream Android-to-computer mirroring.
    [private-network native receiving](internet-mode.md). Authorize only the
    intended debugging host and keep its debugging endpoint private.
 
-The 50004 preview passed the upgrade compatibility check against 50003
-and uses the same development signer. Other locally signed
-copies may use another key. An offline signature/version comparison is not an
-installation or retained-data test on your phone.
+The 50004 preview uses the same development signer as 50003. A
+[hosted Android 16 emulator](https://github.com/subtlesayak/dskcpy/actions/runs/46881638707)
+installed 50003, retained the test audio and touch settings through the 50004
+update, and rejected a downgrade. Other locally signed copies may use another
+key. Physical device installation and data retention still need testing.
 
 ## What is verified
 
