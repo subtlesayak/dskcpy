@@ -1,4 +1,4 @@
-name: Published Android upgrade and preference retention
+name: Draft Android 50005 upgrade and preference retention
 on: workflow_dispatch
 permissions:
   contents: read
@@ -13,18 +13,18 @@ jobs:
       - uses: android-actions/setup-android@v4
         with:
           log-accepted-android-sdk-licenses: false
-      - name: Download and verify the exact already-published APKs
+      - name: Download and verify the published baseline and signed preview draft
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           cd "$RUNNER_TEMP"
           mkdir dskcpy-published-apks
           cd dskcpy-published-apks
-          gh release download v0.1.0-preview.20261121 --repo "$GITHUB_REPOSITORY" --pattern dskcpy-android-50003.apk
           gh release download v0.1.0-preview.20261202 --repo "$GITHUB_REPOSITORY" --pattern dskcpy-android-50004.apk
+          gh api -H 'Accept: application/octet-stream' "repos/$GITHUB_REPOSITORY/releases/assets/825908988" > dskcpy-android-50005.apk
           sha256sum -c --status <<'HASHES'
-          774ed85569af4b0df3c172250d644230995001b2af0d5f1808e31700ff624591  dskcpy-android-50003.apk
           c6269b1df1d7c0c23f199e0d4092a62383e93e4c35d2553e228e8d3ea72fdef3  dskcpy-android-50004.apk
+          d7cd3264b4f7ffdc85c161d76daaa6fe9841096667ccc5c59192ac84d870cdf9  dskcpy-android-50005.apk
           HASHES
       - name: Verify install, in-place update, retained defaults and downgrade rejection
         shell: bash
@@ -38,4 +38,4 @@ jobs:
           emu_pid=$!
           trap 'kill "$emu_pid" 2>/dev/null || true' EXIT
           apk_dir="$RUNNER_TEMP/dskcpy-published-apks"
-          python3 tools/check-published-android-upgrade.py "$apk_dir/dskcpy-android-50003.apk" "$apk_dir/dskcpy-android-50004.apk"
+          python3 tools/check-published-android-upgrade.py "$apk_dir/dskcpy-android-50004.apk" "$apk_dir/dskcpy-android-50005.apk"

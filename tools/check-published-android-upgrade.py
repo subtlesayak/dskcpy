@@ -1,4 +1,4 @@
-"""Check two already-published APKs on a fresh hosted Android emulator."""
+"""Check a published APK and a signed preview candidate on a fresh hosted Android emulator."""
 
 import json
 import os
@@ -108,9 +108,9 @@ def main():
     if package_version() is not None:
         raise RuntimeError("The fixture requires a fresh emulator with no receiver installed")
     adb("install", previous, timeout=90)
-    if package_version() != 50003:
-        raise RuntimeError("The fresh install did not report Android version code 50003")
-    print(json.dumps({"stage": "fresh published install", "versionCode": 50003}), flush=True)
+    if package_version() != 50004:
+        raise RuntimeError("The fresh install did not report Android version code 50004")
+    print(json.dumps({"stage": "fresh published baseline install", "versionCode": 50004}), flush=True)
     open_settings()
     for label in PREFERENCES:
         tap(wait_for_control(label=label, checked="true"))
@@ -121,22 +121,22 @@ def main():
     print(json.dumps({"stage": "both preferences saved and survived relaunch"}), flush=True)
 
     adb("install", "-r", current, timeout=90)
-    if package_version() != 50004:
-        raise RuntimeError("The in-place update did not report Android version code 50004")
+    if package_version() != 50005:
+        raise RuntimeError("The in-place update did not report Android version code 50005")
     open_settings()
     assert_disabled()
-    print(json.dumps({"stage": "in-place upgrade retained both preferences", "versionCode": 50004}), flush=True)
+    print(json.dumps({"stage": "in-place upgrade retained both preferences", "versionCode": 50005}), flush=True)
 
     adb("install", "-r", previous, timeout=90, expected_failure="INSTALL_FAILED_VERSION_DOWNGRADE")
-    if package_version() != 50004:
+    if package_version() != 50005:
         raise RuntimeError("Package version changed after rejected downgrade")
-    print(json.dumps({"stage": "Android rejected the downgrade", "versionCode": 50004}), flush=True)
+    print(json.dumps({"stage": "Android rejected the downgrade", "versionCode": 50005}), flush=True)
     # Re-enter Settings from a fresh Activity. Its already-selected navigation
     # item may no longer be reported as clickable after the failed install.
     adb("shell", "am", "force-stop", PACKAGE)
     open_settings()
     assert_disabled()
-    print(json.dumps({"outcome": "passed", "freshInstall": 50003, "inPlaceUpdate": 50004,
+    print(json.dumps({"outcome": "passed", "freshInstall": 50004, "inPlaceUpdate": 50005,
                       "audioAndTouchDefaultsRetained": True, "downgradeRejected": True,
                       "physicalDevice": False}), flush=True)
 
