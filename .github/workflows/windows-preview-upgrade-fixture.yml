@@ -1,0 +1,68 @@
+name: Verify December Windows preview upgrade
+on:
+  push:
+    branches: [codex/windows-cross-version-fixture]
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  windows-preview-upgrade:
+    if: github.repository == 'subtlesayak/dskcpy'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm ci --prefix desktop --ignore-scripts
+      - name: Verify and extract the two identified Windows preview bundles
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $root = Join-Path $env:RUNNER_TEMP 'dskcpy-upgrade'
+          New-Item -ItemType Directory -Path $root | Out-Null
+          $oldZip = Join-Path $root 'baseline.zip'
+          $ciZip = Join-Path $root 'candidate-ci.zip'
+          curl.exe --fail --silent --show-error --location --max-time 300 --retry 2 --output "$oldZip" https://github.com/subtlesayak/dskcpy/releases/download/v0.1.0-preview.20261202/dskcpy-windows-x64.zip
+          if ($LASTEXITCODE -ne 0) { throw 'Published baseline download failed.' }
+          curl.exe --fail --silent --show-error --location --max-time 300 --retry 2 --header "Authorization: Bearer $env:GH_TOKEN" --output "$ciZip" https://api.github.com/repos/subtlesayak/dskcpy/actions/artifacts/15691514973/zip
+          if ($LASTEXITCODE -ne 0) { throw 'Read-only candidate CI artifact download failed.' }
+          if ((Get-FileHash -LiteralPath $oldZip).Hash -ne '02d35e105b5db4927a1abd8592fd91c635809c82713a41df2bd892f38ba361e8' -or
+              (Get-FileHash -LiteralPath $ciZip).Hash -ne '11770ecf73046da5de4918f9767b8add020c7690a04f587781175ed38c4a3f2d') {
+            throw 'A downloaded archive differs from its pinned digest.'
+          }
+          Expand-Archive -LiteralPath $oldZip -DestinationPath (Join-Path $root 'baseline')
+          Expand-Archive -LiteralPath $ciZip -DestinationPath (Join-Path $root 'ci')
+          Expand-Archive -LiteralPath (Join-Path $root 'ci/dskcpy-windows-x64.zip') -DestinationPath (Join-Path $root 'candidate')
+          foreach ($path in @('baseline/win-unpacked/resources', 'candidate/win-unpacked/resources')) {
+            if (!(Test-Path -LiteralPath (Join-Path $root "$path/host/build-manifest.json") -PathType Leaf)) {
+              throw 'The downloaded Windows bundle has an unexpected layout.'
+            }
+          }
+      - name: Repackage the verified bundles as development installers
+        shell: pwsh
+        run: |
+          $root = Join-Path $env:RUNNER_TEMP 'dskcpy-upgrade'
+          node desktop/package-windows-installer.mjs --development (Join-Path $root 'baseline/win-unpacked/resources') (Join-Path $root 'old-setup')
+          if ($LASTEXITCODE -ne 0) { throw 'Baseline installer compilation failed.' }
+          node desktop/package-windows-installer.mjs --development (Join-Path $root 'candidate/win-unpacked/resources') (Join-Path $root 'new-setup')
+          if ($LASTEXITCODE -ne 0) { throw 'Candidate installer compilation failed.' }
+      - name: Verify upgrade, reinstall, uninstall and synthetic profile retention
+        shell: pwsh
+        timeout-minutes: 10
+        run: |
+          $root = Join-Path $env:RUNNER_TEMP 'dskcpy-upgrade'
+          ./desktop/test/windows-installer-smoke.ps1 -InstallerDirectory (Join-Path $root 'new-setup') -BaselineInstallerDirectory (Join-Path $root 'old-setup') -ExpectedCandidateSource fa9e07d2733f21c69f427a6ace8c6fb53b9e13e0 -ExpectedBaselineSource 8e024970a9ef3f5e5149b197150f1310d514bf7f -ResultPath (Join-Path $root 'windows-preview-upgrade.json')
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows-preview-upgrade-receipt
+          path: ${{ runner.temp }}/dskcpy-upgrade/windows-preview-upgrade.json
+          if-no-files-found: error
+          retention-days: 14
