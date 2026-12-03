@@ -70,6 +70,14 @@ async function newTicket(page){
  await page.waitForFunction(()=>typeof window.fixtureTicket==='string');
  const value=await page.evaluate(()=>window.fixtureTicket);assert.match(value,/^[A-Za-z0-9_-]{32}$/);return value;
 }
+// Shift the receiver page's Date without changing browser cookie time, the
+// host clock or elapsed timers. Five minutes exceeds the approval window.
+const clientClockSkewMs = 5 * 60 * 1000;
+async function setReceiverClockSkew(page, offset) {
+ const pageTime = Date.now() + offset;
+ await page.clock.setFixedTime(pageTime);
+ assert.equal(await page.evaluate(() => Date.now()), pageTime);
+}
 async function deniedRequest(page){
  return page.evaluate(async()=>(await fetch('/stream/trusted/connect',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'request'})})).status);
 }
@@ -141,8 +149,10 @@ try{
   await page.getByRole('button',{name:'Check status',exact:true}).click();
   await page.getByRole('status').filter({hasText:'Reachable',exact:true}).waitFor();
  }
+ if(finalGate==='revoke')await setReceiverClockSkew(page,clientClockSkewMs);
  await newTicket(page);assert.equal(captures,1,'ticket alone never captures');
  await receiver.trustAction('pause');assert.equal(await deniedRequest(page),403);assert.equal(captures,1);await receiver.trustAction('resume');
+ if(finalGate==='revoke')await setReceiverClockSkew(page,-clientClockSkewMs);
  const ticket=await newTicket(page);assert.equal(await page.evaluate(key=>window.fixtureAttach(key),ticket),true);await until(()=>captures===2);
  await page.evaluate(()=>window.fixtureSocket.close(4001));
  await page.waitForFunction(()=>window.fixtureSocket.readyState===WebSocket.CLOSED);
@@ -187,6 +197,7 @@ try{
   pausedCookieDenied:passed,consumedTicketOccupiedSessionDenied:passed,
   revokedBrowserCannotReconnect:passed&&finalGate==='revoke',expiredBrowserCannotReconnect:passed&&finalGate==='expiry',
   keyboardRenameAndForget:passed&&finalGate==='forget',
+  receiverClockSkewMs:passed&&finalGate==='revoke'?[clientClockSkewMs,-clientClockSkewMs]:[],
   activeCaptureEndsAtApprovalDeadline:passed&&finalGate==='active-expiry',
   expiryClock:finalGate==='active-expiry'?'old approval modeled at enrollment; real elapsed deadline': 'injected registry clock, not browser/system time',
   realDeviceEnrolled:false,screenCapture:false,realMedia:false,pageErrors,diagnostics},null,2)+'\n');

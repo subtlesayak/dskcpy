@@ -93,7 +93,10 @@ injected: the browser receives the temporary resume and enrollment cookies from
 the WSS and HTTP responses. It covers approval, HttpOnly/Secure/SameSite/path
 properties, profile and host restart, ticket handoff, transport resume without a
 new capture, pause/resume, denial from a separate unapproved context, revoke and
-server-side expiry with the browser cookie still present. The `expiry` case uses
+server-side expiry with the browser cookie still present. The revoke fixture
+also requests approval with the page clock five minutes ahead of the host
+and five minutes behind it. The host still enforces the approval deadline.
+The `expiry` case uses
 an injected registry clock to check reconnect denial. The `active-expiry` case
 models an old approval ending shortly, then follows real elapsed time through
 transport resume and automatic active-session closure. A loopback regression
