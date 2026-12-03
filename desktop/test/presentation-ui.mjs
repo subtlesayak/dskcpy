@@ -133,8 +133,14 @@ try {
     });
     const invitation = await broker.invite('local', { keyboard: true, pointerButtons: variant.pointerButtons !== false, textFocus: true });
     picture = await pictureContext.newPage(); picture.setDefaultTimeout(7000); picture.on('pageerror', e => errors.push(e.message));
+    const startedPicture = performance.now();
     await picture.goto(browserJoinUrl(invitation.url, invitation.key));
-    await until(() => picture.locator('#status').textContent().then(text => text === 'Streaming'), 'initial generated picture');
+    // The receiver allows 15 seconds for initial connection and another five
+    // for a negotiated video fallback. Observe that window in this probe.
+    await picture.waitForFunction(() => document.querySelector('#status')?.textContent === 'Streaming', undefined, { timeout: 22000 })
+      .catch(error => { if (error.name === 'TimeoutError') throw Error('Presentation fixture: initial generated picture'); throw error; });
+    const initialPictureMs = Math.round(performance.now() - startedPicture);
+    const initialBrowser = await Promise.race([pictureDiagnostics(picture), delay(1000, null, { ref: false })]);
     await picture.getByRole('button', { name: 'Options', exact: true }).click();
     await picture.getByRole('button', { name: 'Use phone as touchpad and keyboard', exact: true }).click();
     await picture.locator('#presentation-method').selectOption('app-cast');
@@ -275,7 +281,8 @@ try {
       presentationContinued: true, controllerReload: true, noControllerMediaOrAudioContext: true,
       rotationChecked,
       cancelEndPreservedSession: true, separateEndPresentation: true, endedControllerStatusRecovery: true, confirmedStop: true,
-      nativeCalls, generatedFrames: frames, generatedAcks: acks, physicalDevice: false, castingQualified: false });
+      nativeCalls, generatedFrames: frames, generatedAcks: acks, initialPictureMs, initialBrowser,
+      physicalDevice: false, castingQualified: false });
   } catch (error) {
     const initialPicture = error.message === 'Presentation fixture: initial generated picture'
       ? { nativeCalls, generatedFrames: frames, generatedAcks: acks, pendingFrames: pendingVideo.size,
