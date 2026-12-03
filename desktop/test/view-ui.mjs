@@ -93,7 +93,10 @@ try { for (const variant of [{ width: 390, height: 844 }, { width: 844, height: 
     await page.getByRole('button', { name: 'Fit desktop', exact: true }).click();
     if (variant.width === 844) {
       await page.getByRole('button', { name: 'Full screen', exact: true }).click();
-      assert.equal(await page.evaluate(() => !!document.fullscreenElement), true);
+      await page.waitForFunction(() => document.fullscreenElement?.id === 'stream-panel', undefined, { timeout: 5000 });
+      // Chromium must leave fullscreen before Playwright can resize its window.
+      await page.getByRole('button', { name: 'Exit full screen', exact: true }).click();
+      await page.waitForFunction(() => !document.fullscreenElement, undefined, { timeout: 5000 });
     }
     await page.setViewportSize({ width: variant.width + 20, height: variant.height });
     assert.equal(await page.locator('#view-scale').textContent(), 'Zoom: 100%');
