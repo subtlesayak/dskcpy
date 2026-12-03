@@ -9,18 +9,25 @@ simulated media and physical-device results.
 
 ## Latest merged source
 
-Master at [`68803751`](https://github.com/subtlesayak/dskcpy/commit/68803751f1807b16074f85bbe854f52df4c1484b)
-includes the Trackpad response improvement and camera benchmark. The combined
-source passed 496 local tests, both UI builds, and generated Chromium input
-and media tests over WebRTC and WebCodecs. Eight tests were skipped.
-[Post-merge verification](https://github.com/subtlesayak/dskcpy/actions/runs/47049779994)
-tracks this revision. The [December preview downloads](downloads.md) remain
-at `31f751ac`.
+The latest verified runtime change is
+[`032fc258`](https://github.com/subtlesayak/dskcpy/commit/032fc2580c7c445abcd2691f7020cb9adae867e4).
+The browser retains only the newest unsent hover while its WebSocket has bytes
+queued. The [eight hosted checks](https://github.com/subtlesayak/dskcpy/actions/runs/47062382763/attempts/2)
+passed on `3de548cf`, whose Git tree matches the merge. Physical Edge pointer
+response still needs measurement. The [December preview downloads](downloads.md)
+contain the earlier release tree `31f751ac`.
+
+The earlier [`68803751` verification](https://github.com/subtlesayak/dskcpy/actions/runs/47049779994)
+covered the Trackpad response change and camera benchmark. It passed 496 local
+tests with eight skips, both UI builds, and generated Chromium input and media
+checks over WebRTC and WebCodecs.
 
 ## Merged implementation baseline
 
 | PR | Merged source | Change |
 | --- | --- | --- |
+| [#101](https://github.com/subtlesayak/dskcpy/pull/101) | `032fc258` | Keeps one pending hover during browser WebSocket backlog. Clicks and leaving the picture discard a blocked hover. |
+| [#100](https://github.com/subtlesayak/dskcpy/pull/100) | `21f89d38` | The hidden Electron fixture reports its last safe startup stage after a timeout. A local fixture isolated a stall before Electron readiness. Installed startup still needs repeat testing. |
 | [#98](https://github.com/subtlesayak/dskcpy/pull/98) | `68803751` | Camera workload and reporter for local and streamed input response, including median, p95, missed responses and camera timing uncertainty. [Measurement guide](browser-receiver.md#measure-physical-input-response). |
 | [#97](https://github.com/subtlesayak/dskcpy/pull/97) | `09e584be` | Relative Trackpad sends its first idle hover immediately and coalesces later positions. Physical Edge response remains open. |
 | [#90](https://github.com/subtlesayak/dskcpy/pull/90)–[#93](https://github.com/subtlesayak/dskcpy/pull/93) | `ea8cb506` | Offline saved-computer restart coverage, concurrent directory edits, and recovery after dropped pairing approval replies. Each new stream still requires host approval. |
