@@ -3,7 +3,7 @@ import { pathToFileURL } from 'node:url';
 
 const minimumTrials = 100;
 const transports = ['local', 'usb', 'wired-lan', 'wifi', 'private-remote', 'external-display'];
-const markers = ['switch-led', 'sensor', 'visible-press'];
+const markers = ['switch-led', 'sensor', 'visible-press', 'visible-motion'];
 const positive = value => typeof value === 'number' && Number.isFinite(value) && value > 0;
 const frame = value => Number.isSafeInteger(value) && value >= 0;
 const text = value => typeof value === 'string' && value.trim().length > 0;
@@ -101,7 +101,7 @@ function comparison(local, remote) {
   };
   let verdict = 'comparison-only';
   if (reference) {
-    if (!matched || local.configuration.inputMarker === 'visible-press' || !added
+    if (!matched || !['switch-led', 'sensor'].includes(local.configuration.inputMarker) || !added
         || Math.min(local.responsesObserved, remote.responsesObserved) < minimumTrials || local.missedResponses || remote.missedResponses) {
       verdict = 'insufficient-evidence';
     } else if (added.median + bound <= target.median && added.p95 + bound <= target.p95) {
