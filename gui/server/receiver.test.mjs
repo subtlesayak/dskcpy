@@ -24,7 +24,7 @@ const parameters = new Uint8Array([0, 0, 1, 0x67, 0x64, 0, 0x28, 0, 0, 1, 0x68, 
 
 // Deterministic lifecycle tests against the actual receiver script. These model
 // delayed browser callbacks; rendered/device QA is separate from this harness.
-function receiver(t, { portrait = false, lockFails = false, webRtc = false, rtcVideoCodecs, webCodecs = true, qrKey = '', keyboard = false, pointerButtons = false, viewOnly = false, visualHeight = 0, webAudio = false, textFocus = false, keyboardStatus = false, clipboard = false, clipboardAPI = undefined, virtualKeyboard = null, now = () => Date.now(), resumable = false, mediaFallback = false, adaptiveVideo = false, manualVideoQuality = false, windowSwitch = false, windowAudio = false, touchScrollSpeed = 1, scrollStorage = undefined, rtcOffer = async () => {} } = {}) {
+function receiver(t, { portrait = false, lockFails = false, webRtc = false, rtcVideoCodecs, webCodecs = true, qrKey = '', keyboard = false, pointerButtons = false, viewOnly = false, visualHeight = 0, webAudio = false, textFocus = false, keyboardStatus = false, clipboard = false, clipboardAPI = undefined, virtualKeyboard = null, now = () => Date.now(), monotonicNow = () => 2000, resumable = false, mediaFallback = false, adaptiveVideo = false, manualVideoQuality = false, windowSwitch = false, windowAudio = false, touchScrollSpeed = 1, scrollStorage = undefined, rtcOffer = async () => {} } = {}) {
   const timers = new Set(), sockets = [], decoders = [], orientation = [], rtcReceivers = [];
   let resize;
   const animationFrames = [];
@@ -137,7 +137,7 @@ function receiver(t, { portrait = false, lockFails = false, webRtc = false, rtcV
     EncodedVideoChunk: class { constructor(value) { Object.assign(this, value); } },
     ResizeObserver: class { constructor(callback) { resize = callback; } observe() {} }, requestAnimationFrame: callback => animationFrames.push(callback), getComputedStyle: () => ({ paddingTop: '0', paddingRight: '0', paddingBottom: '0', paddingLeft: '0', zoom: '1' }),
     Date: class extends Date { static now() { return now(); } },
-    location: locationState, performance: { now: () => 2000 }, AbortSignal,
+    location: locationState, performance: { now: monotonicNow }, AbortSignal,
     innerWidth: portrait ? 390 : 844, innerHeight: portrait ? 844 : 390,
     screen: { orientation: { async lock(value) { orientation.push(value); if (lockFails) throw new Error('Unsupported'); }, unlock() { orientation.push('unlock'); } } },
     fetch: async () => ({ ok: true, json: async () => ({ resumable }) }),
@@ -1139,6 +1139,82 @@ for (const [elapsed, expectedSockets] of [[180000,2],[300001,1]]) {
   });
 }
 
+
+test('an unreachable receiver stops retrying at its original reconnect deadline', async t => {
+  let elapsed = 1000;
+  let wall = Date.now();
+  const h = receiver(t, { now: () => wall, monotonicNow: () => elapsed });
+  await new Promise(setImmediate);
+  const scheduled = [];
+  h.context.setTimeout = (callback, delay) => { scheduled.push({ callback, delay }); };
+  let probes = 0;
+  let stops = 0;
+  h.context.fetch = async (_url, options) => {
+    if (options.method === 'POST') stops++;
+    probes++;
+    throw new TypeError('Fixture host is unreachable');
+  };
+  h.socket.readyState = 3;
+  h.socket.emit('close', { code: 1006 });
+  elapsed += 1000;
+  wall += 60 * 60 * 1000;
+  await scheduled.shift().callback();
+  assert.equal(h.$('status').textContent, 'Reconnecting…');
+  assert.equal(probes, 1);
+  assert.equal(scheduled[0].delay, 1500);
+  elapsed = 300900;
+  wall -= 2 * 60 * 60 * 1000;
+  await scheduled.shift().callback();
+  assert.equal(scheduled[0].delay, 100, 'the last retry is capped at the original deadline');
+  elapsed += 100;
+  await scheduled.shift().callback();
+  assert.equal(probes, 2, 'no network probe starts at or after the deadline');
+  assert.equal(scheduled.length, 0);
+  assert.equal(stops, 0, 'an expired local retry must not send a Stop request');
+  assert.equal(h.sockets.length, 1);
+  assert.equal(h.$('join-panel').hidden, false);
+  assert.match(h.$('error').textContent, /Automatic reconnect timed out/);
+});
+
+test('a late status response does not open a socket after the reconnect deadline', async t => {
+  let elapsed = 1000;
+  const h = receiver(t, { monotonicNow: () => elapsed });
+  await new Promise(setImmediate);
+  const scheduled = [];
+  h.context.setTimeout = callback => { scheduled.push(callback); };
+  h.context.fetch = async () => ({
+    ok: true, json: async () => {
+      elapsed += 300000;
+      return { resumable: true };
+    },
+  });
+  h.socket.readyState = 3;
+  h.socket.emit('close', { code: 1006 });
+  await scheduled.shift()();
+  assert.equal(h.sockets.length, 1);
+  assert.equal(scheduled.length, 0);
+  assert.match(h.$('error').textContent, /Automatic reconnect timed out/);
+});
+
+test('a transient gateway failure can resume the original session without a new invitation', async t => {
+  const h = receiver(t);
+  await new Promise(setImmediate);
+  const scheduled = [];
+  h.context.setTimeout = (callback, delay) => { scheduled.push({ callback, delay }); };
+  let probes = 0;
+  h.context.fetch = async () => ++probes === 1
+    ? { ok: false, status: 503 }
+    : { ok: true, json: async () => ({ resumable: true, mediaMode: 'webcodecs' }) };
+  h.socket.readyState = 3;
+  h.socket.emit('close', { code: 1006 });
+  await scheduled.shift().callback();
+  assert.equal(h.$('status').textContent, 'Reconnecting…');
+  assert.equal(h.sockets.length, 1);
+  await scheduled.shift().callback();
+  assert.equal(h.sockets.length, 2);
+  h.sockets[1].emit('open');
+  assert.deepEqual(h.sockets[1].sent, [], 'cookie resume must not send a new invitation');
+});
 
 test('editable-focus hints open typing only after opt-in and never refocus an open IME', (t) => {
   let shown=0; const h=receiver(t,{keyboard:true,textFocus:true,virtualKeyboard:{show(){shown++;},boundingRect:{height:0}}});
