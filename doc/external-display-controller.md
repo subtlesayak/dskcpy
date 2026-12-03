@@ -54,6 +54,9 @@ controller creation, with a masked manual-copy fallback. Each action requires a
 separate gesture. Do not assume a browser can force another
 browser to open, or require the user to scan a QR displayed on the same phone.
 Never put an enrollment QR or connection secret over the cast desktop picture.
+The presentation page uses the host's remaining time to display the controller
+link. A difference between the two clocks no longer hides a fresh link on a
+matching host and receiver. The host still enforces the invitation expiry.
 
 ## Mechanism selection
 

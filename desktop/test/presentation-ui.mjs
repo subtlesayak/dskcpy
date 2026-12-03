@@ -112,8 +112,17 @@ try {
     await picture.getByRole('button', { name: 'Options', exact: true }).click();
     await picture.getByRole('button', { name: 'Use phone as touchpad and keyboard', exact: true }).click();
     await picture.locator('#presentation-method').selectOption('app-cast');
+    const clockSkewMs = variant === variants[0] ? 6 * 60 * 1000 : 0;
+    if (clockSkewMs) await picture.evaluate(offset => {
+      window.__testOriginalDateNow = Date.now;
+      Date.now = () => window.__testOriginalDateNow() + offset;
+    }, clockSkewMs);
     await picture.getByRole('button', { name: 'Create controller link', exact: true }).click();
     await picture.getByRole('button', { name: 'Copy controller link', exact: true }).click();
+    if (clockSkewMs) await picture.evaluate(() => {
+      Date.now = window.__testOriginalDateNow;
+      delete window.__testOriginalDateNow;
+    });
     const link = await picture.evaluate(() => window.__testControllerLink);
     assert.match(link, /#controller=[A-Za-z0-9_-]{43}$/);
     await picture.locator('#presentation-background').check();
@@ -242,7 +251,7 @@ try {
     await confirmReceiverAction(controller, { name: 'Stop sharing' });
     await until(() => !broker.status().connected && native.destroyed, 'explicit whole-session Stop');
     assert.equal(held.size, 0); assert.deepEqual(errors, []);
-    results.push({ ...variant, generatedVideo: true, independentBrowserContexts: true, roleFragmentCleared: true,
+    results.push({ ...variant, clockSkewMs, generatedVideo: true, independentBrowserContexts: true, roleFragmentCleared: true,
       tapAndDrag: true, twoFingerScroll: engine === 'chromium' ? 'actual Chromium touch input' : 'not exercised in WebKit', committedUnicode: true, keyboardOpenLayout: true,
       keyboardFocusVisible: true, nativeFocusTraversal: engine === 'webkit' ? 'Option+Tab' : 'Tab', pointerPreferenceKeyboardAndReload: true, explicitModifierShortcut: true, secondaryClickPacket: variant.pointerButtons !== false, oldHostSecondaryClickDenied: variant.pointerButtons === false,
       autoKeyboardWithoutOptionsFocusSteal: true, suggestionReplacementAfterRepeatedFocus: true, simulatedVisibilityLifecycle: true,
