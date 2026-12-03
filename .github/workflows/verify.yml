@@ -164,6 +164,7 @@ jobs:
           node desktop/test/window-audio-ui.mjs webkit
           node desktop/test/presentation-ui.mjs chromium
           node desktop/test/presentation-ui.mjs webkit
+          node desktop/test/presentation-ui.mjs webkit --force-fallback
           node desktop/test/host-presentation-ui.mjs chromium
           node desktop/test/host-presentation-ui.mjs webkit
           node desktop/test/remembered-network.mjs webkit revoke
