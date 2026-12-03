@@ -96,11 +96,13 @@ Android `50005` passed 118 tests and its APK matched the published `50004`
 package and development signer. Android upgrade and app-data retention
 remain open for `50005`.
 
-The [Windows cross-version fixture](https://github.com/subtlesayak/dskcpy/actions/runs/47077446560)
+The [Windows cross-version fixture](https://github.com/subtlesayak/dskcpy/actions/runs/47094913251)
 verified development installers rebuilt from the published 2 December Windows
 bundle and the candidate CI bundle. The disposable runner verified a clean
-per-user install, the upgrade, reinstall and uninstall. A synthetic profile
-survived each operation. The [support matrix](platform-support.md#3-december-preview-candidate)
+per-user install, upgrade, reinstall, uninstall and rollback. Rollback
+removed the candidate before installing the earlier build. The verifier checked
+the installed payload against the corresponding source after each install, and
+a synthetic profile survived each operation. The [support matrix](platform-support.md#3-december-preview-candidate)
 tracks the remaining physical and installation checks.
 
 ### 3 December post-preview candidate
