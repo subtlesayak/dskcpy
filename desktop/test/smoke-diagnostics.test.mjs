@@ -18,3 +18,18 @@ test('GUI child launch deletes the Electron Node selector instead of defining it
   assert.deepEqual(env, { PATH: 'retained', OTHER: 'unchanged' });
   assert.equal(input.electron_run_as_node, '1'); assert.ok('ELECTRON_RUN_AS_NODE' in input);
 });
+
+test('a killed fixture retains its last safe stage without a result file', () => {
+  const killed = { killed: true, signal: 'SIGKILL' };
+  const beforeJavaScript = smokeFailure(undefined, killed, 'electron-process', null);
+  assert.equal(beforeJavaScript.stage, 'electron-process');
+  const waiting = smokeFailure(undefined, killed, 'electron-process', 'app-ready');
+  assert.equal(waiting.stage, 'app-ready');
+  assert.equal(waiting.category, 'timeout');
+  const unsafe = smokeFailure(undefined, killed, 'electron-process', '/private/fixture/path');
+  assert.equal(unsafe.stage, 'electron-process');
+  const explicit = smokeFailure({ stage: 'renderer-validation', category: 'assertion' },
+    killed, 'electron-process', 'electron-cleanup');
+  assert.equal(explicit.stage, 'renderer-validation');
+  assert.equal(explicit.category, 'assertion');
+});
