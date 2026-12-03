@@ -9,8 +9,14 @@ simulated media and physical-device results.
 
 ## Latest merged source
 
-The latest verified runtime change is
-[`032fc258`](https://github.com/subtlesayak/dskcpy/commit/032fc2580c7c445abcd2691f7020cb9adae867e4).
+The latest merged runtime dependency update is [PR #116](https://github.com/subtlesayak/dskcpy/pull/116),
+which pins `ws` 8.23.1. [Eight hosted checks](https://github.com/subtlesayak/dskcpy/actions/runs/47106811924)
+passed. [PR #113](https://github.com/subtlesayak/dskcpy/pull/113) also passed
+[eight checks](https://github.com/subtlesayak/dskcpy/actions/runs/47103010131)
+and bounds browser retries to five minutes for the same approved stream.
+
+On [`032fc258`](https://github.com/subtlesayak/dskcpy/commit/032fc2580c7c445abcd2691f7020cb9adae867e4),
+the browser gained backpressure handling for hover.
 The browser retains only the newest unsent hover while its WebSocket has bytes
 queued. The [eight hosted checks](https://github.com/subtlesayak/dskcpy/actions/runs/47062382763/attempts/2)
 passed on `3de548cf`, whose Git tree matches the merge. Physical Edge pointer
@@ -26,6 +32,8 @@ checks over WebRTC and WebCodecs.
 
 | PR | Merged source | Change |
 | --- | --- | --- |
+| [#116](https://github.com/subtlesayak/dskcpy/pull/116) | `1b0c0cac` | Pins the GUI WebSocket runtime to `ws` 8.23.1. |
+| [#113](https://github.com/subtlesayak/dskcpy/pull/113) | `4560a36c` | Stops browser reconnect attempts at the five-minute deadline and retries transient gateway failures within that window. The host still enforces session approval and expiry. |
 | [#101](https://github.com/subtlesayak/dskcpy/pull/101) | `032fc258` | Keeps one pending hover during browser WebSocket backlog. Clicks and leaving the picture discard a blocked hover. |
 | [#100](https://github.com/subtlesayak/dskcpy/pull/100) | `21f89d38` | The hidden Electron fixture reports its last safe startup stage after a timeout. A local fixture isolated a stall before Electron readiness. Installed startup still needs repeat testing. |
 | [#98](https://github.com/subtlesayak/dskcpy/pull/98) | `68803751` | Camera workload and reporter for local and streamed input response, including median, p95, missed responses and camera timing uncertainty. [Measurement guide](browser-receiver.md#measure-physical-input-response). |
@@ -90,19 +98,22 @@ cannot make a differently signed APK a compatible update.
 
 ### 3 December preview candidate
 
-[CI 47051217627](https://github.com/subtlesayak/dskcpy/actions/runs/47051217627)
-passed all eight jobs on source `fa9e07d`. The preview remains unpublished.
-Android `50005` passed 118 tests and its APK matched the published `50004`
-package and development signer. Android upgrade and app-data retention
-remain open for `50005`.
+[CI 47107547637](https://github.com/subtlesayak/dskcpy/actions/runs/47107547637)
+passed all eight jobs on desktop source `c76c4fde`. The preview remains
+unpublished. The rebuild keeps the signed Android `50005` APK from `fa9e07d`
+and the byte-identical server. The rebuilt companion passed 118 tests, and the
+retained APK matched the published `50004` package and development signer in
+offline checks. Runtime upgrade and app-data retention remain open for `50005`.
 
-The [Windows cross-version fixture](https://github.com/subtlesayak/dskcpy/actions/runs/47094913251)
+The [Windows cross-version fixture](https://github.com/subtlesayak/dskcpy/actions/runs/47109323625)
 verified development installers rebuilt from the published 2 December Windows
 bundle and the candidate CI bundle. The disposable runner verified a clean
 per-user install, upgrade, reinstall, uninstall and rollback. Rollback
 removed the candidate before installing the earlier build. The verifier checked
 the installed payload against the corresponding source after each install, and
-a synthetic profile survived each operation. The [support matrix](platform-support.md#3-december-preview-candidate)
+a synthetic profile survived each operation. Both Mac archives and the
+Windows portable archive also passed temporary-folder rollback rehearsals
+with synthetic pairing data. The [support matrix](platform-support.md#3-december-preview-candidate)
 tracks the remaining physical and installation checks.
 
 ### 3 December post-preview candidate

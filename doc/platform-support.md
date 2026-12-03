@@ -10,7 +10,7 @@ and a private route to the host.
 | Build | Evidence |
 | --- | --- |
 | [2 December preview](https://github.com/subtlesayak/dskcpy/releases/tag/v0.1.0-preview.20261202), tag source `31f751ac`, Android `50004` | Eight hosted jobs passed on the release tree. Apple silicon, Intel Mac, Windows x64 and the Android APK have published checksums and build receipts. The desktop apps lack production signing, and the Mac apps are unnotarized. |
-| 3 December preview candidate, source `fa9e07d`, Android `50005` | [Eight hosted jobs](https://github.com/subtlesayak/dskcpy/actions/runs/47051217627) passed. The candidate remains unpublished. See the checks below before using it for platform qualification. |
+| 3 December preview candidate, desktop source `c76c4fde`, Android `50005` | [Eight hosted jobs](https://github.com/subtlesayak/dskcpy/actions/runs/47107547637) passed. The desktop rebuild uses `ws` 8.23.1 and keeps the signed companion built from `fa9e07d`. The candidate remains unpublished. |
 | [2 December merged source](https://github.com/subtlesayak/dskcpy/commit/6014a6b4006a02061420ee16ee09dbb17496a682), `6014a6b4` | Adds Host quality presets and live receiver frame-rate and bitrate controls after the preview. See the [test run for this revision](https://github.com/subtlesayak/dskcpy/actions/runs/46892322349). |
 | [3 December hover verification](https://github.com/subtlesayak/dskcpy/actions/runs/47062382763/attempts/2), merged source `032fc258` | Eight hosted jobs passed. The receiver keeps just the newest pending hover when its browser socket is backed up. |
 | [3 December verification](https://github.com/subtlesayak/dskcpy/actions/runs/47045633556), master `34c151a7` | All eight hosted jobs passed. Covers post-preview pairing recovery and fullscreen fixture changes. |
@@ -37,14 +37,17 @@ sustained 60 FPS on a 4K display still need testing.
 
 ## 3 December preview candidate
 
-The candidate uses source `fa9e07d2733f21c69f427a6ace8c6fb53b9e13e0`.
-The [downloads guide](downloads.md) points to the published preview.
+The desktop candidate uses source `c76c4fde38edc31ad8433667b6906ab65faec282`.
+It retains the signed 50005 companion from
+`fa9e07d2733f21c69f427a6ace8c6fb53b9e13e0` and the byte-identical
+standalone server. All 11 draft assets matched the locally verified files.
+The [downloads guide](downloads.md) points to the published 2 December preview.
 
 | Area | Verified evidence | Remaining checks |
 | --- | --- | --- |
-| Windows x64 | The [hosted upgrade and rollback test](https://github.com/subtlesayak/dskcpy/actions/runs/47094913251) rebuilt unsigned installers from the published 2 December Windows bundle and the 3 December candidate CI bundle. Clean per-user install, cross-version upgrade, reinstall, uninstall and rollback passed. Rollback uninstalled the candidate and reinstalled the earlier build. The installed payload matched each source, and the synthetic profile survived. | Physical install, upgrade and rollback, app launch, capture and input, and production signing. |
-| Apple silicon and Intel Mac | Both hosted builds passed native, sanitizer, hidden Electron and packaging checks. The candidate ZIPs passed archive verification. | Finder installation, normal launch, permission retention on upgrade and physical capture, media and input. Production signing and notarization are still pending. |
-| Android companion | `50005` passed 118 tests, and its signed APK passed the offline package and signer comparison with the published `50004` APK. The earlier `50003` to `50004` emulator upgrade is recorded below. | Install `50005` over `50004` and check data retention. Verify display startup, media and recovery over USB and wireless ADB on a physical device. |
+| Windows x64 | The [hosted upgrade and rollback test](https://github.com/subtlesayak/dskcpy/actions/runs/47109323625) rebuilt unsigned installers from the published 2 December bundle and the patched candidate. Clean per-user install, upgrade, reinstall, uninstall and rollback passed. The installed payload matched each source, and the synthetic profile survived. The portable ZIP also passed a temporary-folder rollback rehearsal with synthetic pairing data. | Physical install, upgrade and rollback, app launch, capture and input, and production signing. |
+| Apple silicon and Intel Mac | Both hosted builds passed native, sanitizer, hidden Electron and installer-image checks. The ZIPs passed archive verification. Temporary-folder upgrade and rollback rehearsals on both archives preserved synthetic pairing data and revocation. | Finder installation, normal launch, permission retention on upgrade and physical capture, media and input. Production signing and notarization are still pending. |
+| Android companion | The rebuilt companion passed 118 tests. Its unsigned payload comparison with the retained build found one difference, the embedded revision. The signed 50005 APK passed an offline package and signer comparison with published 50004. The earlier 50003 to 50004 emulator upgrade is recorded below. | Install 50005 over 50004 and check data retention. Verify display startup, media and recovery over USB and wireless ADB on a physical device. |
 | Browser receiver | Hosted Chromium and WebKit passed checks with generated media on the candidate source. | Verify actual screen capture, desktop audio and remote input on the candidate, including direct LAN, private VPN, Android USB and real iPhone/iPad Safari. |
 
 ## Post-preview candidate, 3 December
