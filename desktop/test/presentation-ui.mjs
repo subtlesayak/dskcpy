@@ -13,20 +13,25 @@ import path from 'node:path';
 
 const engine = process.argv[2] || 'chromium';
 if (!['chromium', 'webkit'].includes(engine)) throw Error('Unknown fixture browser');
-const output = path.resolve(`desktop/out/presentation-${engine}`); await mkdir(output, { recursive: true });
+const forceFallback = process.argv[3] === '--force-fallback';
+if (process.argv[3] && !forceFallback) throw Error('Unknown presentation fixture option');
+const output = path.resolve(`desktop/out/presentation-${engine}${forceFallback ? '-fallback' : ''}`);
+await mkdir(output, { recursive: true });
 const generated = await generateMediaFixture();
 const browser = await (engine === 'webkit' ? webkit : chromium).launch({ headless: true,
   ...(engine === 'chromium' ? { channel: 'chromium', args: ['--disable-gpu', '--mute-audio'] } : {}) });
 const until = async (predicate, label) => { for (let i = 0; i < 600; i++) { if (await predicate()) return; await new Promise(resolve => setTimeout(resolve, 10)); } throw Error('Presentation fixture: ' + label); };
 const results = []; let pass = false;
 const decodedFrames = page => page.evaluate(async () => {
-  const peer = window.__testPeers?.at(-1);
+  // The fixture retains old peers after the receiver switches to WebCodecs.
+  const peer = document.body.classList.contains('rtc-stream') ? window.__testPeers?.at(-1) : null;
   if (!peer) return window.__testDecodedFrames;
   return [...(await peer.getStats()).values()].filter(value => value.type === 'inbound-rtp' && value.kind === 'video')
     .reduce((count, value) => count + (value.framesDecoded || 0), 0);
 });
+const variants = [{ width: 390, height: 844 }, { width: 844, height: 390 }, { width: 320, height: 700, rtl: true }, { width: 640, height: 780, zoom: 2 }, {width:390,height:844,pointerButtons:false}];
 try {
- for (const variant of [{ width: 390, height: 844 }, { width: 844, height: 390 }, { width: 320, height: 700, rtl: true }, { width: 640, height: 780, zoom: 2 }, {width:390,height:844,pointerButtons:false}]) {
+ for (const variant of forceFallback ? variants.slice(0, 1) : variants) {
   let native, pending = Buffer.alloc(0), nativeCalls = 0, frames = 0, acks = 0, pointerDowns = 0, scrolls = 0, typed = '';
   const held = new Set(), errors = [], inputs = [], pendingVideo = new Set();
   let bridge;
@@ -64,16 +69,25 @@ try {
   const controllerContext = await browser.newContext({ viewport: { width: variant.width, height: variant.height }, hasTouch: true });
   let picture, controller;
   try {
-    await pictureContext.addInitScript(() => {
+    await pictureContext.addInitScript(forceFallback => {
       Object.defineProperty(navigator, 'clipboard', { value: { writeText: async value => { window.__testControllerLink = value; } } });
       window.__testDecodedFrames = 0;
       window.__testPeers = [];
-      if (window.RTCPeerConnection) { const Original = RTCPeerConnection; window.RTCPeerConnection = class extends Original { constructor(...args) { super(...args); window.__testPeers.push(this); } }; }
+      if (window.RTCPeerConnection) {
+        const Original = RTCPeerConnection;
+        window.RTCPeerConnection = class extends Original {
+          constructor(...args) {
+            super(...args);
+            if (forceFallback) this.createAnswer = async () => { throw new DOMException('Owned synthetic RTC failure', 'OperationError'); };
+            window.__testPeers.push(this);
+          }
+        };
+      }
       if (window.VideoDecoder) {
         const Original = VideoDecoder;
         window.VideoDecoder = class extends Original { constructor(init) { super({ ...init, output: frame => { window.__testDecodedFrames++; init.output(frame); } }); } };
       }
-    });
+    }, forceFallback);
     await controllerContext.addInitScript(() => {
       window.__testControllerSockets = [];
       const OriginalSocket = WebSocket;
@@ -86,7 +100,15 @@ try {
     const invitation = await broker.invite('local', { keyboard: true, pointerButtons: variant.pointerButtons !== false, textFocus: true });
     picture = await pictureContext.newPage(); picture.setDefaultTimeout(7000); picture.on('pageerror', e => errors.push(e.message));
     await picture.goto(browserJoinUrl(invitation.url, invitation.key));
-    await until(() => picture.locator('#status').textContent().then(text => text === 'Streaming'), 'initial generated picture');
+    // The receiver allows 15 seconds to connect, then another five seconds for
+    // a negotiated video fallback. Leave two more seconds for fixture scheduling.
+    await picture.waitForFunction(() => document.querySelector('#status')?.textContent === 'Streaming', undefined, { timeout: 22000 })
+      .catch(error => { if (error.name === 'TimeoutError') throw Error('Presentation fixture: initial generated picture'); throw error; });
+    if (forceFallback) {
+      assert.equal(await picture.evaluate(() => window.__testPeers.length > 0
+        && !document.body.classList.contains('rtc-stream') && window.__testDecodedFrames > 0), true,
+      'WebCodecs displays actual frames while the retired WebRTC peer remains recorded');
+    }
     await picture.getByRole('button', { name: 'Options', exact: true }).click();
     await picture.getByRole('button', { name: 'Use phone as touchpad and keyboard', exact: true }).click();
     await picture.locator('#presentation-method').selectOption('app-cast');

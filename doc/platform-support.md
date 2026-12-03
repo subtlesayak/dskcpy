@@ -10,6 +10,7 @@ and a private route to the host.
 | Build | Evidence |
 | --- | --- |
 | [2 December preview](https://github.com/subtlesayak/dskcpy/releases/tag/v0.1.0-preview.20261202), tag source `31f751ac`, Android `50004` | Eight hosted jobs passed on the release tree. Apple silicon, Intel Mac, Windows x64 and the Android APK have published checksums and build receipts. The desktop apps lack production signing, and the Mac apps are unnotarized. |
+| 3 December preview candidate, source `fa9e07d`, Android `50005` | [Eight hosted jobs](https://github.com/subtlesayak/dskcpy/actions/runs/47051217627) passed. The candidate remains unpublished. See the checks below before using it for platform qualification. |
 | [2 December merged source](https://github.com/subtlesayak/dskcpy/commit/6014a6b4006a02061420ee16ee09dbb17496a682), `6014a6b4` | Adds Host quality presets and live receiver frame-rate and bitrate controls after the preview. See the [test run for this revision](https://github.com/subtlesayak/dskcpy/actions/runs/46892322349). |
 | [3 December hover verification](https://github.com/subtlesayak/dskcpy/actions/runs/47062382763/attempts/2), merged source `032fc258` | Eight hosted jobs passed. The receiver keeps just the newest pending hover when its browser socket is backed up. |
 | [3 December verification](https://github.com/subtlesayak/dskcpy/actions/runs/47045633556), master `34c151a7` | All eight hosted jobs passed. Covers post-preview pairing recovery and fullscreen fixture changes. |
@@ -33,6 +34,18 @@ in separate three-second loopback samples. Both routes also passed Unicode
 input, mute, reload and Stop with a simulated native host. This records
 browser decode and session behavior. Physical capture, network performance and
 sustained 60 FPS on a 4K display still need testing.
+
+## 3 December preview candidate
+
+The candidate uses source `fa9e07d2733f21c69f427a6ace8c6fb53b9e13e0`.
+The [downloads guide](downloads.md) points to the published preview.
+
+| Area | Verified evidence | Remaining checks |
+| --- | --- | --- |
+| Windows x64 | The [hosted upgrade test](https://github.com/subtlesayak/dskcpy/actions/runs/47077446560) rebuilt unsigned installers from the published 2 December Windows bundle and the 3 December candidate CI bundle. Clean per-user install, cross-version upgrade, reinstall and uninstall passed. The installed payload matched each source, and the synthetic profile survived. | Physical install and upgrade, app launch, capture and input, and production signing. |
+| Apple silicon and Intel Mac | Both hosted builds passed native, sanitizer, hidden Electron and packaging checks. The candidate ZIPs passed archive verification. | Finder installation, normal launch, permission retention on upgrade and physical capture, media and input. Production signing and notarization are still pending. |
+| Android companion | `50005` passed 118 tests, and its signed APK passed the offline package and signer comparison with the published `50004` APK. The earlier `50003` to `50004` emulator upgrade is recorded below. | Install `50005` over `50004` and check data retention. Verify display startup, media and recovery over USB and wireless ADB on a physical device. |
+| Browser receiver | Hosted Chromium and WebKit passed checks with generated media on the candidate source. | Verify actual screen capture, desktop audio and remote input on the candidate, including direct LAN, private VPN, Android USB and real iPhone/iPad Safari. |
 
 ## Post-preview candidate, 3 December
 
@@ -72,7 +85,7 @@ The published downloads above have their own source and test results.
 | --- | --- | --- |
 | Apple silicon Mac | The December preview passed native, package and hidden Electron checks. A separate installed Mac variant passed laptop input. | Clean-machine install, permission retention on upgrade, and video, audio and input on the published archive. |
 | Intel Mac | The December Intel runner passed native, sanitizer and package checks. | Physical screen capture, audio, input and minimum-OS installation. |
-| Windows x64 | The December Windows runner passed native and portable package checks. Earlier hardware checks exercised Android USB and private VPN, and localhost browser capture with NVENC. | Physical browser and Android routes, encoder changes and install or upgrade on the exact candidate. |
+| Windows x64 | The December runner passed native and portable package checks, plus the hosted development installer upgrade described above. Earlier hardware checks exercised Android USB, private VPN and localhost browser capture with NVENC. | Physical browser and Android routes, encoder changes and install or upgrade on the exact candidate. |
 | Linux | The inherited scrcpy mode can view and control an Android device. A Linux browser can receive from a supported host. | Linux desktop hosting is on the [roadmap](roadmap.md). |
 
 ## Receiver routes

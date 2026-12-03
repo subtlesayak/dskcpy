@@ -13,6 +13,13 @@ on:
         description: "Latest published dskcpy release tag for Android candidate preflight"
         type: string
         required: false
+      macos_arm64_runner:
+        description: Apple-silicon verification image
+        type: choice
+        default: xcode-27
+        options:
+          - xcode-27
+          - macos-15
 
 permissions:
   contents: read
@@ -120,7 +127,7 @@ jobs:
         run: node --test tools/*.test.mjs
 
   browser-media-macos:
-    runs-on: macos-15
+    runs-on: ${{ inputs.macos_arm64_runner || 'xcode-27' }}
     timeout-minutes: 20
     env:
       ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
@@ -164,6 +171,7 @@ jobs:
           node desktop/test/window-audio-ui.mjs webkit
           node desktop/test/presentation-ui.mjs chromium
           node desktop/test/presentation-ui.mjs webkit
+          node desktop/test/presentation-ui.mjs webkit --force-fallback
           node desktop/test/host-presentation-ui.mjs chromium
           node desktop/test/host-presentation-ui.mjs webkit
           node desktop/test/remembered-network.mjs webkit revoke
@@ -278,7 +286,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - runner: macos-15
+          - runner: ${{ inputs.macos_arm64_runner || 'xcode-27' }}
             arch: arm64
           - runner: macos-15-intel
             arch: x64
