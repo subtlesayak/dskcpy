@@ -7,7 +7,7 @@ import { promisify, isDeepStrictEqual } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { macDesktopTarget } from './package-mac.mjs';
 import { verifyRuntimePayload } from './payload-integrity.mjs';
-import { verifyRuntimeNotices } from './runtime-notices.mjs';
+import { verifyElectronNotices, verifyRuntimeNotices } from './runtime-notices.mjs';
 
 const execute = promisify(execFile);
 const inside = (root, file) => { const relative = path.relative(root, file); return !relative.startsWith(`..${path.sep}`) && relative !== '..' && !path.isAbsolute(relative); };
@@ -121,6 +121,7 @@ export async function prepareMacDevelopmentImage({ app, output, development = fa
   const { stdout } = await execute('/usr/bin/plutil', ['-convert', 'json', '-o', '-', path.join(app, 'Contents/Info.plist')], { timeout: 10000, maxBuffer: 1024 * 1024 });
   const info = JSON.parse(stdout);
   const target = developmentImageTarget(info, manifest, { development });
+  const electronNotices = await verifyElectronNotices(resources, 'darwin');
   const payload = await verifyRuntimePayload(resources, manifest);
   const notices = await verifyRuntimeNotices(path.join(resources, 'app'), path.join(resources, 'host'), manifest);
   const deployment = await verifyBundleDeployment(app, original, target, info.LSMinimumSystemVersion);
@@ -166,7 +167,7 @@ export async function prepareMacDevelopmentImage({ app, output, development = fa
     imageBuilderSha256: await hash(fileURLToPath(import.meta.url)),
     architecture: target.architecture, hostManifestSha256: await hash(manifestFile), image: imageName,
     imageBytes: (await lstat(image)).size, imageSha256: await hash(image), applicationEntries: original.length,
-    applicationInventorySha256: await hash(path.join(output, 'application-inventory.json')), ...payload, ...notices,
+    applicationInventorySha256: await hash(path.join(output, 'application-inventory.json')), ...payload, ...notices, ...electronNotices,
     deployment,
     applicationCopyMatches: true, imageChecksumVerified: true, mounted: false, appLaunched: false,
     signingPerformed: false, installed: false, published: false, releaseReady: false,
