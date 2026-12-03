@@ -16,6 +16,16 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          ref: 8e024970a9ef3f5e5149b197150f1310d514bf7f
+          path: .tmp/baseline-verifier
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          ref: fa9e07d2733f21c69f427a6ace8c6fb53b9e13e0
+          path: .tmp/candidate-verifier
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
@@ -59,7 +69,7 @@ jobs:
         timeout-minutes: 10
         run: |
           $root = Join-Path $env:RUNNER_TEMP 'dskcpy-upgrade'
-          ./desktop/test/windows-installer-smoke.ps1 -InstallerDirectory (Join-Path $root 'new-setup') -BaselineInstallerDirectory (Join-Path $root 'old-setup') -ExpectedCandidateSource fa9e07d2733f21c69f427a6ace8c6fb53b9e13e0 -ExpectedBaselineSource 8e024970a9ef3f5e5149b197150f1310d514bf7f -ResultPath (Join-Path $root 'windows-preview-upgrade.json')
+          ./desktop/test/windows-installer-smoke.ps1 -InstallerDirectory (Join-Path $root 'new-setup') -BaselineInstallerDirectory (Join-Path $root 'old-setup') -ExpectedCandidateSource fa9e07d2733f21c69f427a6ace8c6fb53b9e13e0 -CandidateVerifier '.tmp/candidate-verifier/desktop/verify-bundle.mjs' -ExpectedBaselineSource 8e024970a9ef3f5e5149b197150f1310d514bf7f -BaselineVerifier '.tmp/baseline-verifier/desktop/verify-bundle.mjs' -ResultPath (Join-Path $root 'windows-preview-upgrade.json')
       - uses: actions/upload-artifact@v7
         with:
           name: windows-preview-upgrade-receipt
