@@ -74,13 +74,15 @@ test('acquisition timestamps measure a missing camera frame and widen the wired 
     /preceding frame/);
 });
 
-test('matching visible presses give a timing estimate but cannot qualify a wired target', () => {
-  const [result] = reportGamingLatency({ build: 'test-build', workload: 'test', host: 'test',
-    baseline: { ...baseline, inputMarker: 'visible-press' },
-    streamed: [{ ...streamed, inputMarker: 'visible-press' }] }).streamed;
-  assert.equal(result.comparison.comparisonMatchesInputAndRefresh, true);
-  assert.ok(result.comparison.addedPercentilesMs.median > 0);
-  assert.equal(result.comparison.verdict, 'insufficient-evidence');
+test('matching visible presses or motion give timing estimates but cannot qualify a wired target', () => {
+  for (const inputMarker of ['visible-press', 'visible-motion']) {
+    const [result] = reportGamingLatency({ build: 'test-build', workload: 'test', host: 'test',
+      baseline: { ...baseline, inputMarker },
+      streamed: [{ ...streamed, inputMarker }] }).streamed;
+    assert.equal(result.comparison.comparisonMatchesInputAndRefresh, true);
+    assert.ok(result.comparison.addedPercentilesMs.median > 0);
+    assert.equal(result.comparison.verdict, 'insufficient-evidence');
+  }
 });
 
 test('optional playback pacing and counters stay distinct from camera timing', () => {

@@ -406,6 +406,20 @@ decode queue and do not contribute to the video latency metric.
    Collect at least 100 responses per wired configuration for the provisional
    verdict. Keep Wi-Fi, private remote and external-display runs separate.
 
+For hover measurements, select **Pointer crossing** in the same workload. Begin
+on one side of the center line, then sweep across it without clicking or
+dragging. The patch changes on each crossing in either direction. Start each
+trial from the same marked position and match mouse settings, sweep distance,
+display geometry and refresh rates across runs. Record the workload as
+`pointer crossing` and keep its results separate from button and key presses.
+
+Use a motion sensor as the input marker where available. Manually marked visible
+motion uses `inputMarker: "visible-motion"` and produces estimates only. It
+includes the time the cursor travels to the line, so control that distance and
+speed in the comparison. For a separate measurement of the return video path,
+film the host patch and the receiver patch in one shot and count frames between
+their changes. Keep that interval separate from physical input-to-photon marks.
+
 Save the marks in a JSON file in this form. The frame numbers and names below
 are illustrative.
 

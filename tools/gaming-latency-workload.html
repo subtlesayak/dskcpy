@@ -9,36 +9,73 @@
   main { min-height: 100dvh; display: grid; grid-template-rows: 1fr auto; }
   #target { appearance: none; display: grid; place-items: center; min-height: 240px; padding: 1rem; border: 0; font: inherit; color: white; background: black; touch-action: none; }
   #target[data-light="white"] { color: black; background: white; }
+  #target[data-trigger="crossing"] { position: relative; cursor: crosshair; }
+  #target[data-trigger="crossing"]::after {
+    content: ""; position: absolute; inset: 0 auto 0 50%; border-inline-start: 2px solid #777;
+  }
+  #target[data-trigger="crossing"] span { transform: translateY(-1.5em); background: inherit; padding: .25rem; }
   #target:focus-visible { outline: 4px solid #777; outline-offset: -8px; }
   footer { padding: .75rem 1rem; }
   p { margin: .25rem 0; }
 </style>
 <main>
-  <button id="target" type="button" data-light="black">Flash target</button>
+  <button id="target" type="button" data-light="black"><span>Flash target</span></button>
   <footer>
-    <p>Click the target or focus it and press Space. Leave a pause between presses.</p>
+    <label for="trigger">Trigger</label>
+    <select id="trigger">
+      <option value="press">Click or key press</option>
+      <option value="crossing">Pointer crossing</option>
+    </select>
+    <p id="instructions">Click the target or focus it and press Space. Leave a pause between presses.</p>
     <p>Trial <output id="trial">0</output></p>
   </footer>
 </main>
 <script>
   const target = document.getElementById('target');
+  const trigger = document.getElementById('trigger');
+  const instructions = document.getElementById('instructions');
+  const label = target.querySelector('span');
   const trial = document.getElementById('trial');
-  let presses = 0;
+  let presses = 0, previousSide = null;
 
   function flash() {
     target.dataset.light = ++presses % 2 === 0 ? 'black' : 'white';
     trial.value = presses;
   }
 
+  trigger.addEventListener('change', () => {
+    const crossing = trigger.value === 'crossing';
+    previousSide = null;
+    presses = 0;
+    trial.value = 0;
+    target.dataset.light = 'black';
+    target.dataset.trigger = trigger.value;
+    label.textContent = crossing ? 'Center line' : 'Flash target';
+    instructions.textContent = crossing
+      ? 'Move the pointer across the center line without pressing a button. Pause before crossing again.'
+      : 'Click the target or focus it and press Space. Leave a pause between presses.';
+  });
+  target.addEventListener('pointermove', event => {
+    if (trigger.value !== 'crossing' || !event.isPrimary || event.pointerType !== 'mouse') return;
+    if (event.buttons !== 0) { previousSide = null; return; }
+    const bounds = target.getBoundingClientRect();
+    const side = event.clientX >= bounds.left + bounds.width / 2;
+    if (previousSide !== null && side !== previousSide) flash();
+    previousSide = side;
+  });
+  target.addEventListener('pointerleave', () => { previousSide = null; });
   target.addEventListener('pointerdown', event => {
-    if (event.isPrimary && event.button === 0) flash();
+    previousSide = null;
+    if (trigger.value === 'press' && event.isPrimary && event.button === 0) flash();
   });
   target.addEventListener('keydown', event => {
-    if (event.code !== 'Space') return;
+    if (trigger.value !== 'press' || event.code !== 'Space') return;
     event.preventDefault();
     if (!event.repeat) flash();
   });
   // Keyboard activation through Enter or AT-generated native click.
-  target.addEventListener('click', event => { if (event.detail === 0) flash(); });
+  target.addEventListener('click', event => {
+    if (trigger.value === 'press' && event.detail === 0) flash();
+  });
 </script>
 </html>
