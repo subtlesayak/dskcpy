@@ -387,6 +387,75 @@ motion-to-photon latency. Opus can adjust decoded timestamps for pre-skip; audio
 acknowledgements use the original packet timestamp as input leaves the bounded
 decode queue and do not contribute to the video latency metric.
 
+## Measure physical input response
+
+1. Open the [flash workload](../tools/gaming-latency-workload.html) in the host browser and make the
+   test target large. Use the same mouse button or Space key for every run.
+   Film the switch marker and a consistent patch of the display in the same
+   shot. Use a switch-triggered LED or sensor marker for the wired target
+   verdict. A visible press can provide a rough comparison.
+2. Start with the input connected directly to the host. For the streamed run,
+   use the same input on the receiver and film the receiver display. Match
+   refresh rates, keep the same workload, and leave at least one second between
+   trials. Sample both light-to-dark and dark-to-light transitions. Use the
+   acquisition frame rate from the recording, including when playback uses
+   a different slow-motion rate. Prefer fixed-rate recordings with a known
+   acquisition rate.
+3. For each press, write the first input marker frame and the first frame in
+   which the chosen display patch changes. Write `null` for a missed response.
+   Collect at least 100 responses per wired configuration for the provisional
+   verdict. Keep Wi-Fi, private remote and external-display runs separate.
+
+Save the marks in a JSON file in this form. The frame numbers and names below
+are illustrative.
+
+```json
+{
+  "build": "exact-build-revision",
+  "workload": "flash target",
+  "host": "host model and OS version",
+  "baseline": {
+    "label": "Local", "transport": "local", "cameraFps": 240,
+    "refreshHz": 60, "inputDevice": "wired mouse model", "inputMarker": "switch-led",
+    "trials": [[100, 104], [400, 405]]
+  },
+  "streamed": [{
+    "label": "USB", "transport": "usb", "cameraFps": 240,
+    "refreshHz": 60, "inputDevice": "wired mouse model", "inputMarker": "switch-led",
+    "receiver": "receiver model, OS and browser version", "codec": "H.264",
+    "resolution": "1600x900", "streamFps": 60, "gamingMode": false,
+    "network": "USB data connection", "trials": [[120, 126], [420, null]]
+  }]
+}
+```
+
+Run `node tools/gaming-latency.mjs measurement.json > report.json`. Each run
+can include `cameraFrameTimestampsMs`, in acquisition milliseconds, when
+the camera has reliable per-frame timing. Use a zero-based frame index and
+include one timestamp per decoded image, with at least one frame before
+each mark. For a real-time file whose presentation timestamps preserve
+acquisition timing, extract the array with:
+
+```sh
+ffprobe -v error -select_streams v:0 -show_entries frame=best_effort_timestamp_time -of json recording.mp4 |
+  jq '[.frames[].best_effort_timestamp_time | tonumber * 1000]'
+```
+
+Slow-motion exports can rewrite timestamps or repeat frames. Use the
+original camera recording or convert verified timestamps back to acquisition
+time before using them. With timestamps, the report measures elapsed time
+between the marks and expands the uncertainty when a marked transition
+follows a long camera frame gap.
+
+Each run can also include `frameIntervalsMs` from a moving workload on the same setup and
+`diagnostics` with `decodedFrames`, `droppedFrames`, `medianRttMs`,
+`medianDecodeAckMs` or `meanVideoJitterBufferMs` when available. The report
+uses a nearest-rank p95, subtracts the matching local percentile and combines
+the camera timing uncertainty from both runs. It records missed responses and
+keeps an inconclusive result when camera resolution, sample count or a setup
+mismatch prevents a verdict. Camera uncertainty covers frame quantization.
+Panel response, marker timing and experimental variance still depend on the setup.
+
 Automated tests cover authentication, origin/Host checks, expiry, media framing,
 ACK validation, reload/reconnect without relaunching capture, resume revocation,
 decoder suspension and stale callbacks, orientation requests, control placement,

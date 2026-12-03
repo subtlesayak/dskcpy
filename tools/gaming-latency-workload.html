@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>dskcpy input-to-photon test</title>
+<style>
+  :root { color-scheme: dark; font: 1rem system-ui, sans-serif; background: #151515; color: #fff; }
+  body { margin: 0; }
+  main { min-height: 100dvh; display: grid; grid-template-rows: 1fr auto; }
+  #target { appearance: none; display: grid; place-items: center; min-height: 240px; padding: 1rem; border: 0; font: inherit; color: white; background: black; touch-action: none; }
+  #target[data-light="white"] { color: black; background: white; }
+  #target:focus-visible { outline: 4px solid #777; outline-offset: -8px; }
+  footer { padding: .75rem 1rem; }
+  p { margin: .25rem 0; }
+</style>
+<main>
+  <button id="target" type="button" data-light="black">Flash target</button>
+  <footer>
+    <p>Click the target or focus it and press Space. Leave a pause between presses.</p>
+    <p>Trial <output id="trial">0</output></p>
+  </footer>
+</main>
+<script>
+  const target = document.getElementById('target');
+  const trial = document.getElementById('trial');
+  let presses = 0;
+
+  function flash() {
+    target.dataset.light = ++presses % 2 === 0 ? 'black' : 'white';
+    trial.value = presses;
+  }
+
+  target.addEventListener('pointerdown', event => {
+    if (event.isPrimary && event.button === 0) flash();
+  });
+  target.addEventListener('keydown', event => {
+    if (event.code !== 'Space') return;
+    event.preventDefault();
+    if (!event.repeat) flash();
+  });
+  // Keyboard activation through Enter or AT-generated native click.
+  target.addEventListener('click', event => { if (event.detail === 0) flash(); });
+</script>
+</html>
