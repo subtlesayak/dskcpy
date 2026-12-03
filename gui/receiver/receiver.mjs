@@ -237,7 +237,11 @@ function trackpadPacket(p) {
   const packet = p.type === 'hover' || p.type === 'scroll'
     ? scrollPacket(p.x, p.y, p.width, p.height, p.dx || 0, p.dy || 0)
     : touchPacket(({ down: 0, up: 1, move: 2, cancel: 3 })[p.type], 0, p.x, p.y, p.width, p.height);
-  if (p.type === 'hover' || p.type === 'move') {
+  if (p.type === 'hover') {
+    queueHover(packet);
+    return true;
+  }
+  if (p.type === 'move') {
     queuePointerMove(packet);
     return true;
   }

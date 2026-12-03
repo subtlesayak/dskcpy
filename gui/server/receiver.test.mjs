@@ -1282,9 +1282,12 @@ test('trackpad sends bounded hover, one tap and held drag, without direct-touch 
   const h = receiver(t);
   h.$('trackpad-mode').emit('click');
   assert.equal(h.$('trackpad-mode').attrs.get('aria-pressed'), 'true');
-  pointer(h, 'pointerdown', 1, 10, 20); pointer(h, 'pointermove', 1, 90, 20); pointer(h, 'pointerup', 1, 90, 20);
-  await new Promise(r => setTimeout(r, 25));
-  let packets = inputs(h); assert.equal(packets.length, 1); assert.equal(packets[0][0], 7);
+  pointer(h, 'pointerdown', 1, 10, 20);
+  pointer(h, 'pointermove', 1, 90, 20);
+  let packets = inputs(h);
+  assert.equal(packets.length, 1, 'the first relative hover after idle sends immediately');
+  assert.equal(packets[0][0], 7);
+  pointer(h, 'pointerup', 1, 90, 20);
   assert.equal(packets[0].readInt32BE(13), 0); assert.equal(packets[0].readInt32BE(17), 0);
   assert.equal(packets[0].readUInt32BE(1), 383);
   pointer(h, 'pointerdown', 2, 500, 250); pointer(h, 'pointerup', 2, 500, 250);
@@ -1297,14 +1300,19 @@ test('trackpad sends bounded hover, one tap and held drag, without direct-touch 
   assert.equal(h.$('drag-mode').attrs.get('aria-pressed'), 'true', 'normal capture release after finger up must preserve deliberate drag');
   h.window.emit('blur'); assert.equal(inputs(h).at(-1)[1], 3); assert.equal(h.$('drag-mode').attrs.get('aria-pressed'), 'false');
 });
-test('trackpad keyboard alternative, gesture coalescing and lifecycle restrictions', async t => {
+test('trackpad keyboard alternative, gesture coalescing and lifecycle restrictions', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   const h = receiver(t);
   h.$('trackpad-mode').emit('click');
   for (let i = 0; i < 100; i++) h.$('display').emit('keydown', { key: 'ArrowRight' });
-  await new Promise(r => setTimeout(r, 25)); assert.equal(inputs(h).length, 1);
+  assert.equal(inputs(h).length, 1);
+  t.mock.timers.tick(16);
+  assert.equal(inputs(h).length, 2);
+  const [first, latest] = inputs(h);
+  assert.ok(latest.readUInt32BE(1) > first.readUInt32BE(1));
   h.$('display').emit('keydown', { key: 'Enter', repeat: false });
   assert.deepEqual(inputs(h).slice(-2).map(p => p[1]), [0, 1]);
-  h.$('display').emit('keydown', { key: 'Enter', repeat: true }); assert.equal(inputs(h).length, 3);
+  h.$('display').emit('keydown', { key: 'Enter', repeat: true }); assert.equal(inputs(h).length, 4);
   h.$('drag-mode').emit('click'); h.$('pause').emit('click');
   const n = inputs(h).length; assert.equal(inputs(h).at(-1)[1], 3);
   h.$('display').emit('keydown', { key: 'Enter' }); pointer(h, 'pointerdown', 1, 10, 10); pointer(h, 'pointerup', 1, 10, 10);
