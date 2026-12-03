@@ -1,16 +1,29 @@
 # Project status and verification
 
-Updated **2 December 2026 (IST)**. This is a dated development snapshot.
+Updated **3 December 2026 (IST)**. This is a dated development snapshot.
 The [December preview downloads](downloads.md) contain tag source `31f751ac`
 and Android 50004. All eight hosted jobs passed on the release tree. The
 desktop apps lack production signing, and the Mac apps are unnotarized.
 See the [support matrix](platform-support.md) for the exact scope of package,
 simulated media and physical-device results.
 
+## Latest merged source
+
+Master at [`68803751`](https://github.com/subtlesayak/dskcpy/commit/68803751f1807b16074f85bbe854f52df4c1484b)
+includes the Trackpad response improvement and camera benchmark. The combined
+source passed 496 local tests, both UI builds, and generated Chromium input
+and media tests over WebRTC and WebCodecs. Eight tests were skipped.
+[Post-merge verification](https://github.com/subtlesayak/dskcpy/actions/runs/47049779994)
+tracks this revision. The [December preview downloads](downloads.md) remain
+at `31f751ac`.
+
 ## Merged implementation baseline
 
 | PR | Merged source | Change |
 | --- | --- | --- |
+| [#98](https://github.com/subtlesayak/dskcpy/pull/98) | `68803751` | Camera workload and reporter for local and streamed input response, including median, p95, missed responses and camera timing uncertainty. [Measurement guide](browser-receiver.md#measure-physical-input-response). |
+| [#97](https://github.com/subtlesayak/dskcpy/pull/97) | `09e584be` | Relative Trackpad sends its first idle hover immediately and coalesces later positions. Physical Edge response remains open. |
+| [#90](https://github.com/subtlesayak/dskcpy/pull/90)–[#93](https://github.com/subtlesayak/dskcpy/pull/93) | `ea8cb506` | Offline saved-computer restart coverage, concurrent directory edits, and recovery after dropped pairing approval replies. Each new stream still requires host approval. |
 | [#77](https://github.com/subtlesayak/dskcpy/pull/77) | `6014a6b4` | Host presets include 4K and 60 FPS targets. The receiver can adjust frame rate and bitrate during a share within Host limits. Sustained physical 4K at 60 FPS remains unverified. |
 | [#82](https://github.com/subtlesayak/dskcpy/pull/82) | `6558845e` | Native viewer, USB clipboard acknowledgment and Android capture teardown fixes. Physical camera, audio routing and USB teardown still need device testing. |
 | [#83](https://github.com/subtlesayak/dskcpy/pull/83) | `c41d309b` | The receiver sends the first mouse hover immediately after idle and coalesces subsequent movement. Physical latency still needs measurement. |
@@ -67,6 +80,16 @@ for source/artifact identity and signing-lineage limits. An Android version bump
 cannot make a differently signed APK a compatible update.
 
 ## Automated verification
+
+### 3 December post-preview candidate
+
+[CI 47045633556](https://github.com/subtlesayak/dskcpy/actions/runs/47045633556)
+passed all eight jobs on `34c151a7`. Intel and Apple-silicon jobs passed native
+tests, sanitizers, unsigned app smoke tests and development installer checks.
+The exact-source Android build passed 118 tests. Its candidate APK is unsigned
+and a new distribution needs a version above the published 50004 and the
+compatible signing lineage. Physical installation, permission retention,
+actual capture and audible playback remain separate qualification steps.
 
 ### 2 December downloadable preview
 

@@ -11,8 +11,9 @@ reverse direction. The original Android-to-computer mode remains available.
 [Downloads](#get-the-app) · [Mac setup](doc/macos-host.md) · [Browser receiving](doc/browser-receiver.md) ·
 [Troubleshooting](FAQ.md) · [Documentation](#documentation)
 
-[Current project status and verification](doc/project-status.md) separates the
-merged implementation, unmerged follow-ups and candidate-specific physical results.
+[Project status](doc/project-status.md#latest-merged-source) tracks changes after
+the December preview, including pairing recovery, Trackpad responsiveness and
+the [camera latency benchmark](doc/browser-receiver.md#measure-physical-input-response).
 
 For source/artifact identity, Android upgrade checks and the separate unsigned
 Mac hosting candidate, see [Build identity and compatible upgrades](doc/artifact-upgrades.md).
