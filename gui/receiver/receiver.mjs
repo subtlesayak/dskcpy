@@ -210,26 +210,33 @@ function canSendPointer() {
   return !presentationRole && !mediaSwitching && !viewNavigationActive() && authenticated && header && !paused && !document.hidden && !away() && touchEnabled && !viewOnly && ws?.readyState === WebSocket.OPEN;
 }
 function sendPendingPointerMove() {
-  const p = pendingPointerMove; pendingPointerMove = null;
-  return Boolean(p && canSendPointer() && send(p));
+  const pending = pendingPointerMove; pendingPointerMove = null;
+  return Boolean(pending && canSendPointer() && (!pending.hover || ws.bufferedAmount === 0) && send(pending.packet));
 }
 function flushPointerMove() {
   clearTimeout(pointerMoveTimer); pointerMoveTimer = null;
+  // An explicit click or drag boundary must not wait for an unsent hover.
   sendPendingPointerMove();
 }
 function queuePointerMove(packet) {
-  pendingPointerMove = packet;
+  pendingPointerMove = { packet, hover: false };
   pointerMoveTimer ||= setTimeout(flushPointerMove, 16);
 }
 function advanceHover() {
+  if (pendingPointerMove?.hover && canSendPointer() && ws.bufferedAmount > 0) {
+    pointerMoveTimer = setTimeout(advanceHover, 16);
+    return;
+  }
   pointerMoveTimer = sendPendingPointerMove() ? setTimeout(advanceHover, 16) : null;
 }
 function queueHover(packet) {
-  if (pointerMoveTimer) {
-    pendingPointerMove = packet;
+  if (pointerMoveTimer || ws.bufferedAmount > 0) {
+    pendingPointerMove = { packet, hover: true };
+    pointerMoveTimer ||= setTimeout(advanceHover, 16);
     return;
   }
-  // Start moving immediately after idle, then retain only the newest position.
+  // Deliver the first idle hover immediately and replace queued coordinates
+  // while the browser still has bytes waiting on its ordered socket.
   if (send(packet)) pointerMoveTimer = setTimeout(advanceHover, 16);
 }
 function trackpadPacket(p) {
@@ -1160,6 +1167,9 @@ canvas.addEventListener('pointermove', (event) => {
   const delta = directFingerScroll.move(touchGesture.last.clientX - center.clientX, touchGesture.last.clientY - center.clientY);
   if (delta) send(scrollPacket(center.x, center.y, canvas.width, canvas.height, delta.dx, delta.dy));
   touchGesture.last = center;
+});
+canvas.addEventListener('pointerleave', (event) => {
+  if (event.pointerType === 'mouse' && !trackpadMode && pendingPointerMove?.hover) pendingPointerMove = null;
 });
 for (const [name, actionCode] of [['pointerup', 1], ['pointercancel', 3], ['lostpointercapture', 3]]) {
   canvas.addEventListener(name, (event) => {

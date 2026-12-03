@@ -65,6 +65,7 @@ function receiver(t, { portrait = false, lockFails = false, webRtc = false, rtcV
   document.documentElement.style.setProperty = (key, value) => cssVariables.set(key, value); document.getElementById = $; document.createElement = () => new Target();
   document.exitFullscreen = async () => { document.fullscreenElement = null; document.emit('fullscreenchange'); };
   class Socket extends Target {
+    bufferedAmount = 0;
     static OPEN = 1; readyState = 1; sent = [];
     constructor(url, protocols = []) { super(); this.protocols = protocols; this.url = url; this.fragmentAtConnect = locationState.hash; sockets.push(this); }
     send(data) { this.sent.push(typeof data === 'string' ? data : Buffer.from(data)); }
