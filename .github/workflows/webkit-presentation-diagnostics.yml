@@ -16,15 +16,15 @@ jobs:
     steps:
     - uses: actions/checkout@v6
       with:
-        fetch-depth: 3
+        fetch-depth: 4
         persist-credentials: false
     - name: Verify isolated fixture scope and runner
       run: |
-        test "$(git rev-parse HEAD^^)" = e5940153afe1542e813675badd5ad0835b1ad801
+        test "$(git rev-parse HEAD^^^)" = e5940153afe1542e813675badd5ad0835b1ad801
         test "$(uname -m)" = arm64
         sw_vers -productVersion
         printf '%s\n' .github/workflows/webkit-presentation-diagnostics.yml desktop/test/presentation-ui.mjs > /tmp/dskcpy-expected-diagnostic-paths
-        git diff --name-only HEAD^^ HEAD | diff - /tmp/dskcpy-expected-diagnostic-paths
+        git diff --name-only HEAD^^^ HEAD | diff - /tmp/dskcpy-expected-diagnostic-paths
     - uses: actions/setup-node@v4
       with:
         node-version: '24'

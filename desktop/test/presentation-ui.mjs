@@ -21,7 +21,8 @@ const browser = await (engine === 'webkit' ? webkit : chromium).launch({ headles
 const until = async (predicate, label) => { for (let i = 0; i < 600; i++) { if (await predicate()) return; await new Promise(resolve => setTimeout(resolve, 10)); } throw Error('Presentation fixture: ' + label); };
 const results = []; let pass = false;
 const decodedFrames = page => page.evaluate(async () => {
-  const peer = window.__testPeers?.at(-1);
+  // The retired peer remains in the fixture's history after WebCodecs fallback.
+  const peer = document.body.classList.contains('rtc-stream') ? window.__testPeers?.at(-1) : null;
   if (!peer) return window.__testDecodedFrames;
   return [...(await peer.getStats()).values()].filter(value => value.type === 'inbound-rtp' && value.kind === 'video')
     .reduce((count, value) => count + (value.framesDecoded || 0), 0);
@@ -56,6 +57,7 @@ const pictureDiagnostics = page => page?.evaluate(async () => {
     status: knownStatus[status] ?? 'other',
     errorVisible: Boolean(document.querySelector('#error')?.textContent),
     visibility: document.visibilityState,
+    mediaRoute: document.body.classList.contains('rtc-stream') ? 'webrtc' : 'webcodecs',
     video: video && { hidden: video.hidden, paused: video.paused, readyState: video.readyState,
       hasStream: Boolean(video.srcObject), errorCode: video.error?.code ?? null },
     peerCount: window.__testPeers?.length ?? 0,
