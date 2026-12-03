@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, writeFile, readFile, rm, symlink, lstat } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { WERIFT_NOTICE, stageRuntimeNotices, verifyRuntimeNotices } from '../runtime-notices.mjs';
+import { WERIFT_NOTICE, stageRuntimeNotices, verifyElectronNotices, verifyRuntimeNotices } from '../runtime-notices.mjs';
 import { inventory } from '../../tools/build-identity.mjs';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -17,6 +17,23 @@ async function fixture(t, overrides = {}) {
   await mkdir(path.join(app, 'node_modules/werift'), { recursive: true });
   await writeFile(path.join(app, 'node_modules/werift/package.json'), JSON.stringify({ name: 'werift', version: '0.27.0', license: 'MIT', ...overrides }));
   return { root, app, host, notice: path.join(host, 'licenses', WERIFT_NOTICE.file) };
+}
+for (const platform of ['darwin', 'win32']) {
+  test(`packaged Electron and Chromium notices are required on ${platform}`, async t => {
+    const root = await mkdtemp(path.join(os.tmpdir(), 'dskcpy-electron-notices-'));
+    t.after(() => rm(root, { recursive: true, force: true }));
+    const resources = path.join(root, 'resources');
+    await mkdir(resources);
+    const notices = platform === 'darwin' ? resources : root;
+    const electron = path.join(notices, 'LICENSE.electron.txt');
+    const chromium = path.join(notices, 'LICENSES.chromium.html');
+    await writeFile(electron, 'Packaged Electron notice');
+    await assert.rejects(verifyElectronNotices(resources, platform), /Missing packaged notice: LICENSES\.chromium\.html/);
+    await writeFile(chromium, '');
+    await assert.rejects(verifyElectronNotices(resources, platform), /Invalid packaged notice: LICENSES\.chromium\.html/);
+    await writeFile(chromium, 'Packaged Chromium notices');
+    assert.deepEqual(await verifyElectronNotices(resources, platform), { electronRuntimeNoticesVerified: 2 });
+  });
 }
 test('exact dependency receives its upstream notice without replacing bundled third-party text', async t => {
   const f = await fixture(t), thirdParty = path.join(f.app, 'node_modules/werift/THIRD_PARTY_LICENSES_LIBWEBRTC.txt');

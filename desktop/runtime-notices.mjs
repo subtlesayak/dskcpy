@@ -11,6 +11,20 @@ export const WERIFT_NOTICE = Object.freeze({
   sha256: 'b83683f3f71b5971e6c2e33a8b894a49d752fd24c11b8ae08b53ca20f594fca5',
   upstream: 'https://github.com/shinyoshiaki/werift-webrtc/blob/23292efc644f1048041433a76fbcf4b6d62bfd46/LICENSE',
 });
+const electronNoticeFiles = ['LICENSE.electron.txt', 'LICENSES.chromium.html'];
+
+export async function verifyElectronNotices(resources, platform) {
+  const directory = platform === 'win32' ? path.dirname(resources) : resources;
+  for (const name of electronNoticeFiles) {
+    const info = await lstat(path.join(directory, name)).catch(error => {
+      if (error.code === 'ENOENT') throw Error(`Missing packaged notice: ${name}`);
+      throw error;
+    });
+    if (!info.isFile() || info.size === 0) throw Error(`Invalid packaged notice: ${name}`);
+  }
+  return { electronRuntimeNoticesVerified: electronNoticeFiles.length };
+}
+
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 async function checkPackage(app) {
   const metadata = JSON.parse(await readFile(path.join(app, 'node_modules/werift/package.json'), 'utf8'));

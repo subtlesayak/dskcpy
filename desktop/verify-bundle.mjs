@@ -8,7 +8,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { macHostArchitecture } from '../release/package_macos_host.mjs';
 import { hashFile } from '../tools/build-identity.mjs';
-import { verifyRuntimeNotices } from './runtime-notices.mjs';
+import { verifyElectronNotices, verifyRuntimeNotices } from './runtime-notices.mjs';
 const execute = promisify(execFile);
 
 export async function verifyBundle(resources) {
@@ -18,6 +18,7 @@ export async function verifyBundle(resources) {
       || (process.platform === 'darwin' && (manifest.linkage?.architecture !== macHostArchitecture() || manifest.usbRuntime?.linkage?.architecture !== macHostArchitecture()))) throw Error('Candidate architecture differs from this verification host');
   // Validate all first-party code/assets and native runtime before importing
   // bundled modules or executing even --help from the candidate.
+  const electronNotices = await verifyElectronNotices(resources, manifest.platform);
   const payload = await verifyRuntimePayload(path.resolve(resources), manifest);
   const notices = await verifyRuntimeNotices(app, host, manifest);
   const packageJson = JSON.parse(await readFile(path.join(app, 'package.json'), 'utf8'));
@@ -58,7 +59,7 @@ export async function verifyBundle(resources) {
   const { stdout: adbVersion } = await execute(adb, ['version'], { timeout: 10000, killSignal: 'SIGKILL', maxBuffer: 1024 * 1024,
     cwd: host, env: process.platform === 'win32' ? isolatedWindowsEnvironment(process.env, path.join(host, 'bin')) : { ...process.env, PATH: '/usr/bin:/bin' } });
   if (!/^Android Debug Bridge version /m.test(adbVersion)) throw Error('USB runtime cannot load');
-  return { ...payload, ...notices, requiredSourceFiles: required.length, backendDependenciesBundled: true, backendModuleLoad: true,
+  return { ...payload, ...notices, ...electronNotices, requiredSourceFiles: required.length, backendDependenciesBundled: true, backendModuleLoad: true,
     nativeHashMatches: true, nativeHelp: true, bundledAdbVersion: true, usbNotice: true, desktopLaunched: false, captureStarted: false, hardwareQualified: false };
 }
 if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url) {
