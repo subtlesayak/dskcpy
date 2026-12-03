@@ -1,9 +1,9 @@
 # Build identity and compatible upgrades
 
-`dskcpy.properties` is the fork's artifact identity. Android builds now use
-version code **50003** for the 21 November preview and **50004** for the
-2 December preview.
-Future distributed Android versions must increase this code. Keep the package
+`dskcpy.properties` is the fork's artifact identity. The 21 November preview
+uses Android version code **50003**, the 2 December preview uses **50004**, and
+the unpublished 3 December candidate uses **50005**.
+Each distributed Android update must increase this code. Keep the package
 `com.genymobile.scrcpy` and the existing signing lineage to preserve installed
 settings and app data.
 
