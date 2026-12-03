@@ -55,16 +55,30 @@ export function createPresentationUI({ document, window, navigator, location, ca
     }
     if (pending || reserved || !canCreate()) return;
     pending = true; const mine = version; $('presentation-error').textContent = ''; paint();
+    const requestStarted = performance.now();
     try {
       const response = await window.fetch('/stream/controller/invite', { method: 'POST', credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'create' }), signal: AbortSignal.timeout(5000) });
       const result = await response.json();
       if (mine !== version) return;
       if (!response.ok) throw Error(result.error || 'Could not create the controller link.');
-      clearLink(); link = controllerJoinUrl(`${location.protocol}//${location.host}/`, result.key);
-      setRole(true); $('presentation-link-actions').hidden = false;
-      $('presentation-link-status').textContent = 'Controller link ready. Open it in the other browser within five minutes.';
-      expires = setTimeout(() => { clearLink(); $('presentation-link-status').textContent = 'That controller link expired. Create another when ready.'; paint(); }, Math.max(0, Math.min(300000, Date.parse(result.expiresAt) - Date.now())));
+      // Use the host's duration and elapsed request time. Older hosts expose
+      // only an absolute timestamp, so retain their existing UI behavior.
+      const remaining = result.expiresInMs === undefined
+        ? Date.parse(result.expiresAt) - Date.now()
+        : result.expiresInMs - (performance.now() - requestStarted);
+      const linkLifetime = Math.min(300000, remaining);
+      clearLink(); setRole(true);
+      const showExpired = () => {
+        clearLink();
+        $('presentation-link-status').textContent = 'That controller link expired. Create another when ready.';
+        paint();
+      };
+      if (!(linkLifetime > 0)) { showExpired(); return; }
+      link = controllerJoinUrl(`${location.protocol}//${location.host}/`, result.key);
+      $('presentation-link-actions').hidden = false;
+      $('presentation-link-status').textContent = 'Controller link ready. Open it in the other browser before it expires.';
+      expires = setTimeout(showExpired, linkLifetime);
     } catch (error) { if (mine === version) $('presentation-error').textContent = error.message || 'Could not create the controller link. Check the connection.'; }
     finally { if (mine === version) { pending = false; paint(); } }
   });

@@ -242,7 +242,8 @@ test('leaving the controller preserves presentation; explicit controller Stop en
 
 test('unused controller invitation expiry and controller-away expiry leave media alive', async t => {
   const f = await fixture(t, { controllerInvitationMs: 50 });
-  const ticket = await f.mint(); await new Promise(resolve => setTimeout(resolve, 70));
+  const ticket = await f.mint(); assert.equal(ticket.expiresInMs, 50);
+  await new Promise(resolve => setTimeout(resolve, 70));
   assert.equal(await f.rejected('stream/controller', ''), 403);
   assert.equal(f.presentation.readyState, WebSocket.OPEN);
   const away = await fixture(t, { resumeMs: 120 });

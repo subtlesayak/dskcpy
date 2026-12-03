@@ -310,7 +310,7 @@ export function createBrowserReceiver({ configuredPort = 27180, origin,
       controllerGrant = { session: active, keyDigest: digest(key), tokenDigest: null, failures: 0,
         expiresAt: Date.now() + duration };
       controllerExpiry = setTimeout(clearControllerGrant, duration);
-      json(201, { key, expiresAt: new Date(controllerGrant.expiresAt).toISOString(), role: 'controller' }); return;
+      json(201, { key, expiresAt: new Date(controllerGrant.expiresAt).toISOString(), expiresInMs: duration, role: 'controller' }); return;
     }
     if (!mayResumeController(req)) { json(403, { error: 'Controller authorization required.' }); return; }
     if (req.url === '/stream/controller/end-presentation') {
