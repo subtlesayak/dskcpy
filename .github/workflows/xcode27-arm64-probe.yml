@@ -21,11 +21,11 @@ jobs:
     steps:
     - uses: actions/checkout@v6
       with:
-        ref: e5940153afe1542e813675badd5ad0835b1ad801
+        ref: 467fd16281e236dc9e017da984502ce99dc8490f
         persist-credentials: false
     - name: Verify tested source and runner OS
       run: |
-        test "$(git rev-parse HEAD)" = e5940153afe1542e813675badd5ad0835b1ad801
+        test "$(git rev-parse HEAD)" = 467fd16281e236dc9e017da984502ce99dc8490f
         test "$(uname -m)" = arm64
         sw_vers -productVersion
     - uses: actions/setup-node@v4
@@ -114,11 +114,11 @@ jobs:
     steps:
     - uses: actions/checkout@v6
       with:
-        ref: e5940153afe1542e813675badd5ad0835b1ad801
+        ref: 467fd16281e236dc9e017da984502ce99dc8490f
         persist-credentials: false
     - name: Verify tested source and runner OS
       run: |
-        test "$(git rev-parse HEAD)" = e5940153afe1542e813675badd5ad0835b1ad801
+        test "$(git rev-parse HEAD)" = 467fd16281e236dc9e017da984502ce99dc8490f
         test "$(uname -m)" = arm64
         sw_vers -productVersion
     - uses: actions/setup-node@v4
