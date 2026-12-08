@@ -52,13 +52,22 @@ and accompanying release records.
    Download the matching ZIP and extract it.
 2. Keep the previous app as a separate, recoverable copy. When an existing
    stream can be stopped deliberately, quit that host before replacing its app.
-3. Open `dskcpy Host.app` and use the guided connection setup. macOS may block
+3. Put `dskcpy Host.app` in **Applications** and open that copy from Finder.
+   macOS may block
    this unsigned, unnotarized preview; do not disable system security protections
    to run it. Managed Macs may require an approved signed build instead.
 4. Allow Screen Recording for the host that actually runs capture. Desktop
    input additionally needs Accessibility. Verify the app copy and permissions
    again after any replacement; this preview does not guarantee permission
    retention across upgrades.
+
+If the control prompt keeps coming back, check that the enabled Accessibility
+entry is for the same copy you opened from Applications. Use the **+** button
+in that pane to select that copy if it is missing. If macOS asks you to quit,
+choose a time when it is safe to end sharing, use **Quit dskcpy** in the menu
+bar, then reopen that same app. If the Mac is managed and the switch is
+unavailable or the prompt still repeats, ask the administrator about an approved
+build. Screen recording and remote control have separate grants.
 
 For a browser receiver, create a link in the host and open that receiver link on
 the receiving device. Android USB browser mode needs an authorized data cable

@@ -12,6 +12,7 @@ contextBridge.exposeInMainWorld('dskcpyHost', Object.freeze({
   refresh: () => ipcRenderer.invoke('host:refresh'),
   screenPermission: () => ipcRenderer.invoke('host:screen-permission'),
   controlPermission: () => ipcRenderer.invoke('host:control-permission'),
+  revealMacApp: () => ipcRenderer.invoke('host:reveal-mac-app'),
   privateSetup: () => ipcRenderer.invoke('host:private-setup'),
   tailscale: () => ipcRenderer.invoke('host:tailscale'),
   copyInvitation: () => ipcRenderer.invoke('host:copy-invitation'),

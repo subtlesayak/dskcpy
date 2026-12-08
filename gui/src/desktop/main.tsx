@@ -9,6 +9,7 @@ type Phase = 'checking-link' | 'usb-tool' | 'usb-device' | 'usb-authorize' | 'us
 type Snapshot = { phase: Phase; connection?: 'internet' | 'usb';
   presentation?: { ended: boolean; available: boolean; controllerConnected: boolean; controllerActive: boolean; controllerAuthorized: boolean } | null;
   nativeInputPermission?: 'ready' | 'blocked' | 'unreported' | null;
+  canRevealMacApp?: boolean;
   usb?: { available: boolean; error: boolean; selected: string | null; devices: { id: string; name: string; state: 'ready' | 'unauthorized' | 'offline' }[] }; permissions: { screen: boolean; control: boolean }; route: { connected: boolean; ready: boolean; conflict: boolean; verified?: boolean | null };
   startup?: { available: boolean; requested: boolean; enabled: boolean; requiresApproval: boolean; error: string | null };
   features: { keyboard: boolean; clipboard?: boolean }; clipboardAllowed?: boolean; error: string | null; invitation: { joinUrl: string; expiresAt: number; openedOnPhone?: boolean } | null; canStop: boolean };
@@ -21,7 +22,7 @@ const videoProfiles = [
 ] as const;
 type VideoProfile = typeof videoProfiles[number]['id'];
 type HostAPI = { setClipboardAllowed?(allowed: boolean): Promise<Snapshot>; setConnection?(connection: 'internet' | 'usb'): Promise<Snapshot>; selectUsbDevice?(id: string): Promise<Snapshot>; trustedList?(): Promise<TrustedDevices>; trustedAction?(action: DeviceAction, id?: string): Promise<TrustedDevices>; snapshot(): Promise<Snapshot>; start(videoProfile?: VideoProfile): Promise<Snapshot>; stop(): Promise<Snapshot>; refresh(): Promise<Snapshot>;
-  screenPermission(): Promise<void>; controlPermission(): Promise<void>; privateSetup(): Promise<Snapshot>; tailscale(): Promise<void>;
+  screenPermission(): Promise<void>; controlPermission(): Promise<void>; revealMacApp?(): Promise<void>; privateSetup(): Promise<Snapshot>; tailscale(): Promise<void>;
   copyInvitation(): Promise<boolean>; setOpenAtLogin(enabled: boolean): Promise<unknown>; onChange(callback: (snapshot: Snapshot) => void): () => void };
 declare global { interface Window { dskcpyHost?: HostAPI } }
 const copy: Record<Phase, { title: string; description: string; action?: string }> = {
@@ -32,7 +33,7 @@ const copy: Record<Phase, { title: string; description: string; action?: string 
   checking: { title: 'Let’s get your computer ready', description: 'Checking the app’s streaming components…' },
   installation: { title: 'The app installation is incomplete', description: 'A required streaming component is missing or could not load. Install a fresh copy of dskcpy Host, then open it again.' },
   'screen-permission': { title: 'Allow your screen to be shared', description: 'Allow dskcpy Host when macOS asks. If System Settings opens, turn it on under Screen & System Audio Recording. If asked to quit, reopen dskcpy afterward.', action: 'Allow screen sharing' },
-  'control-permission': { title: 'Allow remote mouse and keyboard', description: 'In System Settings, allow dskcpy Host under Accessibility or Device Control and Data Access. This lets your connected device control this computer.', action: 'Open control permissions' },
+  'control-permission': { title: 'Allow remote mouse and keyboard', description: 'In System Settings, allow this copy of dskcpy Host under Accessibility or Device Control and Data Access.', action: 'Open control permissions' },
   network: { title: 'Connect your devices privately', description: 'Open Tailscale on both devices. Sign in or accept a device share so your receiving device can reach this computer. Return here when both are connected.', action: 'Get Tailscale' },
   'route-conflict': { title: 'This private address is already in use', description: 'Another app uses the connection address dskcpy needs. Its settings have been kept. Ask the person who set up Tailscale to choose a dedicated address for dskcpy.' },
   'private-link': { title: 'Set up your private connection', description: 'Do this once to let your connected Tailscale devices reach dskcpy. You choose when screen sharing starts.', action: 'Set up connection' },
@@ -158,6 +159,8 @@ function App() {
         {content.action && <button className="primary" disabled={!api || pending || stopping} onClick={primary}>{content.action}<ArrowRight aria-hidden="true" size={19} /></button>}
         {state?.canStop && !['inviting', 'preparing', 'checking-link'].includes(phase) && <button className="stop" disabled={stopping} onClick={stopSharing}><Square size={16} aria-hidden="true" />Stop sharing</button>}
         {setup && <button className="secondary" disabled={!api || pending || stopping} onClick={() => run(api?.refresh)}>Check again</button>}
+        {state?.canRevealMacApp && api?.revealMacApp && (phase === 'control-permission' || nativeControlWarning) &&
+          <button className="secondary" disabled={pending || stopping} onClick={() => run(api.revealMacApp)}>Show this app in Finder</button>}
       </div>
       {phase === 'ready' && <div className="video-quality">
         <label htmlFor="host-video-quality">Video quality</label>
