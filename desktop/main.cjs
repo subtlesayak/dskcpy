@@ -7,6 +7,8 @@ if (!app.requestSingleInstanceLock()) app.quit();
 else {
   let window, tray, host, backend, privateRoute, startup, requestStop, timer, quitting = false, refreshing = false;
   const hostRoot = app.isPackaged ? path.join(process.resourcesPath, 'host') : path.join(__dirname, 'stage/host');
+  const macAppBundle = process.platform === 'darwin' && app.isPackaged
+    ? path.resolve(process.resourcesPath, '../..') : null;
   const page = pathToFileURL(path.join(__dirname, '../gui/dist-desktop/desktop/index.html')).href;
   const importLocal = name => import(pathToFileURL(path.join(__dirname, name)).href);
   function show() { if (window) { window.show(); window.focus(); } }
@@ -20,8 +22,11 @@ else {
       control: systemPreferences.isTrustedAccessibilityClient(false),
     } : { screen: true, control: true };
   }
+  function desktopSnapshot(snapshot) {
+    return { ...snapshot, startup: startup?.snapshot(), canRevealMacApp: Boolean(macAppBundle) };
+  }
   function update(snapshot) {
-    snapshot = { ...snapshot, startup: startup?.snapshot() };
+    snapshot = desktopSnapshot(snapshot);
     if (window && !window.isDestroyed()) window.webContents.send('host:changed', snapshot);
     if (!tray) return;
     const sharingLabel = snapshot.presentation?.ended ? 'Presentation ended'
@@ -107,7 +112,7 @@ else {
     window.on('close', event => { if (!quitting) { event.preventDefault(); window.hide(); } });
     const icon = nativeImage.createFromPath(path.join(hostRoot, 'bin', process.platform === 'win32' ? 'icon.ico' : 'scrcpy.png')).resize({ width: 20, height: 20 });
     tray = new Tray(icon); tray.on('click', show); update(host.snapshot());
-    handle('snapshot', () => ({ ...host.snapshot(), startup: startup.snapshot() }));
+    handle('snapshot', () => desktopSnapshot(host.snapshot()));
     handle('set-open-at-login', enabled => {
       const next = startup.set(enabled); update(host.snapshot()); return next;
     });
@@ -137,6 +142,9 @@ else {
     handle('control-permission', async () => {
       if (process.platform === 'darwin') { systemPreferences.isTrustedAccessibilityClient(true);
         await shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility'); }
+    });
+    handle('reveal-mac-app', () => {
+      if (macAppBundle) shell.showItemInFolder(macAppBundle);
     });
     handle('tailscale', () => shell.openExternal('https://tailscale.com/download'));
     handle('private-setup', async () => {

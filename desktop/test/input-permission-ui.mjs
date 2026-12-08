@@ -25,15 +25,16 @@ try {
       const page = await browser.newPage({ viewport: { width: size.width, height: 740 } });
       page.setDefaultTimeout(5000); const errors = []; page.on('pageerror', error => errors.push(error.message));
       await page.addInitScript(() => {
-        let state = { phase: 'sharing', nativeInputPermission: 'blocked', features: { keyboard: true },
+        let state = { phase: 'sharing', nativeInputPermission: 'blocked', canRevealMacApp: true, features: { keyboard: true },
           permissions: { screen: true, control: true }, route: { connected: true, ready: true },
           error: null, invitation: null, canStop: true };
         let change = () => {};
-        window.fixtureActions = { permissions: 0, stops: 0 };
+        window.fixtureActions = { permissions: 0, reveals: 0, stops: 0 };
         window.fixtureStatus = value => { state = { ...state, nativeInputPermission: value }; change(state); };
         window.dskcpyHost = { snapshot: async () => state, onChange: callback => { change = callback; return () => {}; },
           refresh: async () => state,
           controlPermission: async () => { ++window.fixtureActions.permissions; },
+          revealMacApp: async () => { ++window.fixtureActions.reveals; },
           stop: async () => { ++window.fixtureActions.stops; state = { ...state, phase: 'ready', canStop: false, nativeInputPermission: null }; change(state); return state; },
         };
       });
@@ -44,17 +45,20 @@ try {
       assert.match(await page.locator('.description').innerText(), /macOS is blocking mouse and keyboard/);
       assert.equal(await page.getByRole('button', { name: 'Stop sharing', exact: true }).isEnabled(), true);
       await control.click();
-      assert.deepEqual(await page.evaluate(() => window.fixtureActions), { permissions: 1, stops: 0 });
+      const reveal = page.getByRole('button', { name: 'Show this app in Finder', exact: true });
+      await reveal.click();
+      assert.deepEqual(await page.evaluate(() => window.fixtureActions), { permissions: 1, reveals: 1, stops: 0 });
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth), false);
       await page.screenshot({ path: path.join(output, `blocked-${size.width}-${size.zoom}-${direction}.png`), fullPage: true });
       await page.evaluate(() => window.fixtureStatus('ready'));
       await control.waitFor({ state: 'detached' });
+      await reveal.waitFor({ state: 'detached' });
       assert.match(await page.locator('.description').innerText(), /use mouse and keyboard/);
       await page.evaluate(() => window.fixtureStatus('unreported'));
       await control.waitFor();
       assert.match(await page.locator('.description').innerText(), /has not reported whether remote control is allowed/);
       await page.getByRole('button', { name: 'Stop sharing', exact: true }).click();
-      assert.deepEqual(await page.evaluate(() => window.fixtureActions), { permissions: 1, stops: 1 });
+      assert.deepEqual(await page.evaluate(() => window.fixtureActions), { permissions: 1, reveals: 1, stops: 1 });
       assert.deepEqual(errors, []);
       results.push({ ...size, direction, shellReadyNativeBlockedShown: true, permissionActionDoesNotStop: true,
         grantClearsWarningSameSession: true, unreportedDoesNotClaimControl: true, stopRemainsAvailable: true, realPermissions: false });
